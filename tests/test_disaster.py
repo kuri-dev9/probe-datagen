@@ -1,8 +1,11 @@
 """자연재해 시나리오(27번 · `natural_disaster`) — 호 폭주 + 기지국 장애 (2026-11-04 사용자 결정).
 
 국면(장애 시작 분 기준 · 초기값): 0~13분 폭주(2분에 걸쳐 정점 6배) · 3분 지역 eNB 40% 정지 · eNB 마다 8~18분 따로 복구 · 18분 정상화.
-상위 장비(SGW·PGW·MME)는 묶지 않는다. **eNB 가 죽으면 코어 세션은 살아 있다** — 데이터만 멈추고 이웃 셀에서
-같은 세션이 이어진다(SGW 다운과 다르다 · 세션을 끊지 않는다).
+상위 장비(SGW·PGW·MME)는 묶지 않는다.
+
+**2026-11-26 사용자 결정으로 바뀌었다 — eNB 가 죽으면 붙어 있던 연결은 끊긴다**(전부는 아니더라도). 옆 셀이 닿는
+사람만 몇 초 뒤 옆 셀에서 **새로 접속해 새 세션**을 열고, 닿지 않으면 복구까지 연결이 없다(음영). 정지 eNB 의 다운 분은
+C-Plane 절단 기록도 없어(무호) 끊김은 U-Plane 의 비정상 종료(FIN·RST 없음)와 옆 셀의 새 접속으로 보인다.
 
 **DB 를 쓰지 않는다** — `test_node_down.py` 와 같은 하니스(합성 셀 마스터를 `PemdbGen` 에 끼운다).
 옛 `earthquake`(배치 `J-SC-27`)는 `test_scenarios_quake.py` 가 그대로 지킨다.
@@ -372,19 +375,19 @@ def test_no_uplane_session_runs_on_a_dead_enb_after_the_reconnect_window(make):
 
 
 # --------------------------------------------------------------------------
-# 5. 세션 — 끊기지 않고 이웃 셀에서 같은 세션으로 이어진다
+# 5. 세션 — 정지 eNB 의 연결은 끊기고, 옆 셀이 닿는 사람은 새 세션으로 다시 접속한다(2026-11-26)
 # --------------------------------------------------------------------------
 
 
-def _hold_log(g):
+def _cut_log(g):
     log = []
-    orig = g._enb_down_hold
+    orig = g._enb_down_cut
 
     def wrapped(s, *a, **k):
         log.append(s.sid)
         return orig(s, *a, **k)
 
-    g._enb_down_hold = wrapped
+    g._enb_down_cut = wrapped
     return log
 
 
@@ -402,9 +405,9 @@ def _reconnect_log(g):
     return log
 
 
-def test_sessions_on_a_dead_enb_are_held_not_cut_and_continue_on_a_live_cell(make):
+def test_sessions_on_a_dead_enb_are_cut_and_some_reconnect_as_new_sessions_on_a_live_cell(make):
     g = make()
-    hold = _hold_log(g)
+    cuts = _cut_log(g)
     g.anchor = T0
     scs, bad = g.set_fault_rows([_row()])
     assert scs and not bad
@@ -416,18 +419,28 @@ def test_sessions_on_a_dead_enb_are_held_not_cut_and_continue_on_a_live_cell(mak
     victims = [s for s in g.sessions.active if str(s.cell.enb_id) in dead]
     assert len(victims) > 5, "정지 eNB 에 열린 세션이 거의 없다"
     ids = {s.sid for s in victims}
-    m = START + 3                                           # 다운 분
-    g.records(m, T0 + timedelta(minutes=m))
-    g.uplane_records(m, T0 + timedelta(minutes=m))
-    alive = [s for s in victims if s in g.sessions.active]
-    assert alive, "다운 분에 세션이 전부 사라졌다 — 끊으면 안 된다"
-    for s in alive:
-        assert s.cut_t < 0, "eNB 다운이 세션을 끊었다(코어 세션은 살아 있어야 한다)"
-        assert str(s.cell.enb_id) not in dead, "정지 eNB 에 그대로 남았다 — 이웃 셀로 이어져야 한다"
-    assert set(hold) & ids, "정지 처리(`_enb_down_hold`)가 열린 세션에 걸리지 않았다"
+    users = {s.user[0] for s in victims}
+    seen_cut = {}                                           # 끊긴 세션 — 다운 분에 cut_t 가 서는 것을 잡는다
+    orig = g.sessions.cut
+    g.sessions.cut = lambda s, t: (seen_cut.setdefault(s.sid, t), orig(s, t))[1]
+    for m in (START + 3, START + 4):                        # 다운 분 · 재연결이 나가는 다음 분
+        g.records(m, T0 + timedelta(minutes=m))
+        g.uplane_records(m, T0 + timedelta(minutes=m))
+    assert set(cuts) & ids, "정지 처리(`_enb_down_cut`)가 열린 세션에 걸리지 않았다"
+    cut_ids = set(seen_cut) & ids
+    assert cut_ids, "정지 eNB 의 열린 세션이 끊기지 않았다"
+    down_start = (T0 + timedelta(minutes=START + 3)).timestamp()
+    assert all(down_start - 1e-6 <= seen_cut[sid] < down_start + 60 for sid in cut_ids), "다운 분 안에 끊어야 한다"
+    now = {s.sid: s for s in g.sessions.active}
+    assert not (cut_ids & set(now)), "끊긴 세션이 다음 분에도 이어진다 — 끊으면 이어지지 않아야 한다"
+    for s in now.values():
+        assert str(s.cell.enb_id) not in dead, "정지 eNB 에 세션이 남았거나 새로 열렸다"
+    reborn = [s for s in now.values() if s.user[0] in users and s.sid not in ids]
+    assert reborn, "옆 셀에서 새로 접속한 세션이 하나도 없다"
+    assert len(reborn) < len(cut_ids) + len(users), "전부 다시 붙을 필요는 없다(음영이 남는다)"
 
 
-def test_the_same_session_continues_in_the_next_minutes_under_a_live_enb(make):
+def test_the_cut_session_does_not_continue_but_the_subscriber_reappears_under_a_live_enb(make):
     g = make()
     runs, sc = _disaster_run(g, minutes=START + 8)
     dead = S.disaster_dead_enbs(sc, START + 5)
@@ -435,12 +448,15 @@ def test_the_same_session_continues_in_the_next_minutes_under_a_live_enb(make):
     key = lambda r: (r[t["IMSI"]], r[t["Traffic_Total_Uplink_FirstTime"]])
     victims = {key(r) for r in runs[START + 2][1].get("transport", []) if r[t["eNB_ID"]] in dead}
     assert victims
-    later = [r for m in range(START + 4, START + 8) for r in runs[m][1].get("transport", []) if key(r) in victims]
-    assert later, "정지 eNB 의 세션이 이어지지 않았다 — 같은 세션이 이웃 셀에서 계속돼야 한다"
-    assert all(r[t["eNB_ID"]] not in dead for r in later)
+    users = {k[0] for k in victims}
+    later = [r for m in range(START + 4, START + 8) for r in runs[m][1].get("transport", [])]
+    assert not [r for r in later if key(r) in victims], "끊긴 세션이 같은 세션으로 이어졌다 — 새 세션이어야 한다"
+    back = [r for r in later if r[t["IMSI"]] in users]
+    assert back, "정지 eNB 에서 끊긴 사람이 옆 셀에서 다시 연결되지 않았다"
+    assert all(r[t["eNB_ID"]] not in dead for r in back)
 
 
-def test_reconnect_service_request_is_one_successful_mo_call_per_subscriber_without_a_new_session(make):
+def test_reconnect_service_request_is_one_successful_mo_call_per_subscriber(make):
     g = make()
     log = _reconnect_log(g)
     runs, sc = _disaster_run(g, minutes=START + 8)
@@ -486,7 +502,7 @@ def test_no_handover_into_a_dead_enb_while_down(make):
 
 
 # --------------------------------------------------------------------------
-# 6. SC-17 enb_s1_outage — 같은 원칙(세션을 끊지 않는다)
+# 6. SC-17 enb_s1_outage — 같은 정지 경로(붙어 있던 연결은 끊기고, C-Plane 절단 기록은 없다 · 무호)
 # --------------------------------------------------------------------------
 
 
@@ -494,7 +510,7 @@ def _outage_row(enb="600025", start=START, dur=10):
     return _row(kind="enb_s1_outage", start=start, dur=dur, target=f"ENB:{enb}")
 
 
-def test_enb_outage_keeps_the_session_and_continues_it_on_another_enb_with_no_new_calls(make):
+def test_enb_outage_cuts_the_sessions_and_leaves_none_on_the_dead_enb_with_no_new_calls(make):
     g = make()
     scs, bad = g.set_fault_rows([_outage_row()])
     assert scs and not bad
@@ -506,18 +522,18 @@ def test_enb_outage_keeps_the_session_and_continues_it_on_another_enb_with_no_ne
         g.uplane_records(m, T0 + timedelta(minutes=m))
     victims = [s for s in g.sessions.active if str(s.cell.enb_id) == enb]
     assert len(victims) > 3, "대상 eNB 에 열린 세션이 거의 없다"
+    ids = {s.sid for s in victims}
     ci = _col(g, "lte_call", "First_eNB_ID")
     for m in range(gate, gate + 3):
         rows = g.records(m, T0 + timedelta(minutes=m))
         g.uplane_records(m, T0 + timedelta(minutes=m))
         assert not [r for r in rows if r[ci] == enb], f"{m}분: 다운 eNB 의 새 호가 남았다(무호여야 한다)"
-    alive = [s for s in victims if s in g.sessions.active]
-    assert alive, "단절 뒤 세션이 전부 사라졌다 — 끊으면 안 된다"
-    for s in alive:
-        assert s.cut_t < 0 and str(s.cell.enb_id) != enb, "세션이 끊겼거나 다운 eNB 에 남았다"
+    now = list(g.sessions.active)
+    assert not [s for s in now if s.sid in ids], "끊겼어야 할 세션이 단절 뒤에도 이어진다"
+    assert not [s for s in now if str(s.cell.enb_id) == enb], "다운 eNB 에 세션이 남았거나 새로 열렸다"
 
 
-def test_enb_outage_emits_no_cplane_release_records_for_the_held_sessions(make):
+def test_enb_outage_emits_no_cplane_release_records_for_the_cut_sessions(make):
     g = make()
     runs, sc = _run(g, START + 10, [_outage_row()])
     i = g.gen.index["lte_call"]
@@ -544,44 +560,40 @@ def test_the_old_earthquake_kind_is_still_a_separate_spec_with_its_own_behavior(
 
 
 # --------------------------------------------------------------------------
-# 8. 재연결은 가입자 단위 (맥스 11-05 · `_enb_down_hold`) — 단말 하나는 Service Request 한 번으로 모든 베어러를 되살린다
+# 8. 재연결은 가입자 단위 (맥스 11-05 · 11-26 `_enb_down_cut`) — 단말 하나는 Service Request 한 번으로 다시 붙는다
 # --------------------------------------------------------------------------
 
 
-def _hold_calls(g):
-    """`_enb_down_hold` 가 끝난 직후 (가입자, 세션, 넘어가는 시각, 데이터 멈춤 길이(초)) 를 모은다."""
+def _cut_calls(g):
+    """`_enb_down_cut` 이 끝난 직후 (가입자, 세션, 끊은 시각, 이번 호출이 `later` 에 더한 재연결 건수)를 모은다."""
     rows = []
-    orig = g._enb_down_hold
+    orig = g._enb_down_cut
 
-    def wrapped(s, minute, slot_start, down, hit, relocate, later):
-        before = s.sid in g.__dict__.get("_enb_held", set())
-        orig(s, minute, slot_start, down, hit, relocate, later)
-        if not before and s.sid in g.__dict__.get("_enb_held", set()):
-            fz = s.freeze
-            rows.append((s.user[0], s.sid, s.ho_at_t, (fz[1] - fz[0]) * max(1, s.span) * 60.0 if fz else None))
+    def wrapped(s, minute, slot_start, down, hit, relocate, later, seen):
+        n = len(later)
+        orig(s, minute, slot_start, down, hit, relocate, later, seen)
+        rows.append((s.user[0], s.sid, s.cut_t, len(later) - n))
 
-    g._enb_down_hold = wrapped
+    g._enb_down_cut = wrapped
     return rows
 
 
-def test_all_sessions_of_one_subscriber_move_at_the_same_second_with_the_same_freeze_length(make):
+def test_all_sessions_of_one_subscriber_are_cut_together_and_reconnect_only_once(make):
     g = make(4500)
-    rows = _hold_calls(g)
+    rows = _cut_calls(g)
     _disaster_run(g, minutes=START + 6)
     by = collections.defaultdict(list)
-    for imsi, sid, ho, gap in rows:
-        by[imsi].append((sid, ho, gap))
+    for imsi, sid, cut, added in rows:
+        by[imsi].append((sid, cut, added))
     multi = {k: v for k, v in by.items() if len(v) >= 2}
     assert multi, "세션이 둘 이상인 가입자가 없다 — 시나리오 규모를 키워야 한다"
     for imsi, v in multi.items():
-        hos = {round(ho, 3) for _sid, ho, _gap in v}
-        assert len(hos) == 1, f"{imsi}: 세션마다 넘어가는 시각이 다르다 {sorted(hos)}"
-        gaps = {round(gap, 2) for _sid, _ho, gap in v if gap is not None}
-        assert len(gaps) <= 1, f"{imsi}: 데이터 멈춤 길이가 다르다 {sorted(gaps)}"
+        cuts = {round(c, 3) for _sid, c, _a in v}
+        assert len(cuts) == 1, f"{imsi}: 세션마다 끊긴 시각이 다르다 {sorted(cuts)}"
+        assert sum(a for _s, _c, a in v) <= 1, f"{imsi}: 재연결이 한 번보다 많다"
 
 
-def test_a_second_down_of_the_same_subscriber_draws_a_new_reconnect_time(make):
-    """같은 다운이면 묶고, 다른 장애로 다시 다운되면(다운 시각이 다르면) 재연결 시각을 새로 뽑는다."""
+def test_a_cut_enb_session_reconnects_once_through_the_neighbour_and_stays_dark_without_one(make):
     g = make()
     g.anchor = T0
     for m in range(4):
@@ -590,21 +602,20 @@ def test_a_second_down_of_the_same_subscriber_draws_a_new_reconnect_time(make):
     s = next(x for x in g.sessions.active if x.span >= 3)
     enb = str(s.cell.enb_id)
     slot = (T0 + timedelta(minutes=4)).timestamp()
-
-    def down(at):
-        return {"SGW": {}, "PGW": {}, "ENB": {enb: 4}, "AT": {("ENB", enb): at}}
-
-    g._enb_down_hold(s, 4, slot, down(slot + 10), ("ENB", enb, 4), None, [])
-    first = list(g._enb_reconn[s.user[0]])
-    g._enb_held.discard(s.sid)
-    g._enb_down_hold(s, 4, slot, down(slot + 10), ("ENB", enb, 4), None, [])           # 같은 다운 — 그대로
-    assert g._enb_reconn[s.user[0]][:2] == first[:2]
-    g._enb_held.discard(s.sid)
-    g._enb_down_hold(s, 4, slot, down(slot + 40), ("ENB", enb, 4), None, [])           # 다른 다운 — 새로 뽑는다
-    again = g._enb_reconn[s.user[0]]
-    assert again[0] == slot + 40 and again[1] != first[1]
-    assert S.DISASTER_RECONNECT_S[0] <= again[1] - again[0] <= S.DISASTER_RECONNECT_S[1]
-    assert first[1] - first[0] >= S.DISASTER_RECONNECT_S[0]
+    down = {"SGW": {}, "PGW": {}, "ENB": {enb: 4}, "AT": {("ENB", enb): slot + 10}}
+    hit = ("ENB", enb, 4)
+    neighbour = next(c for c in _master() if str(c.enb_id) != enb)
+    later, seen = [], set()
+    g._enb_down_cut(s, 4, slot, down, hit, lambda cell: neighbour, later, seen)
+    assert s.cut_t == pytest.approx(slot + 10), "다운 시각에 끊어야 한다"
+    assert len(later) == 1 and later[0][5] == "reconnect" and later[0][1] is neighbour and later[0][3] == 5
+    lo, hi = S.DISASTER_RECONNECT_S
+    assert slot + 10 + lo <= later[0][4] <= slot + 10 + hi, "몇 초 뒤에 새로 접속한다"
+    g._enb_down_cut(s, 4, slot, down, hit, lambda cell: neighbour, later, seen)      # 같은 가입자 — 다시 더하지 않는다
+    assert len(later) == 1
+    other, later2 = next(x for x in g.sessions.active if x is not s and x.user[0] != s.user[0] and not x.cut_t >= 0), []
+    g._enb_down_cut(other, 4, slot, {**down, "AT": {("ENB", enb): slot + 20}}, hit, None, later2, set())
+    assert other.cut_t == pytest.approx(slot + 20) and later2 == [], "옆 셀이 없으면 끊고 재연결 없이 음영이다"
 
 
 # --------------------------------------------------------------------------

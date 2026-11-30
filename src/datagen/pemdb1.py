@@ -3725,6 +3725,8 @@ class PemdbGen:
         # 이미 열린 세션 — 다운 장비를 지나면 끊는다. 이번 분 세션 엔진이 그 표식을 읽는다
         if any_down and "lte_call" not in self._blocked:
             out.extend(self._node_down_cuts(minute, ts, slot_start, down, relocate))
+        # 정지 기지국에서 끊긴 사람이 옆 셀에서 **새로 연 연결** — 이번 분 세션 엔진이 새 세션으로 연다(`_reconnect_rec`)
+        calls.extend(self.__dict__.pop("_recon_calls", ()))
         # 추가 가입자의 열린 접속 — 기존 정리가 끝난 **뒤**, 자기 난수로(추가 가입자가 0이면 들어가지 않는다)
         if self.__dict__.get("_xlive") or self.__dict__.get("_xdown_pending"):
             out.extend(self._extra_down_cuts(minute, ts, slot_start,
@@ -3931,8 +3933,8 @@ class PemdbGen:
 
         세션은 `core`(열 때 박은 MME·SGW·PGW)로 가린다 — 셀의 현재 장비가 아니다. 다운
         첫 분에는 세션 ID 해시로 절반, 둘째 분부터 나머지를 끊는다. 끊는 시각은 그 분 안의
-        무작위 초다. eNB 다운은 레코드를 내지 않는다 — 기지국이 죽어 해제를 알릴 주체가
-        없고, 그 셀의 호도 억제기가 이미 막는다(`enb_s1_outage` 의 "무호").
+        무작위 초다. eNB 다운은 다운 시각에 끊되 레코드를 내지 않는다(`_enb_down_cut`) — 기지국이 죽어 해제를
+        알릴 주체가 없고, 그 셀의 호도 억제기가 이미 막는다(`enb_s1_outage` 의 "무호").
         C-Plane 레코드는 **가입자당 한 건**이다(세션이 여럿이어도 접속은 하나다).
         """
         gen = self.gen
@@ -3946,19 +3948,9 @@ class PemdbGen:
             if minute < due:
                 later.append(item)
             elif len(item) > 5 and item[5] == "reconnect":
-                self._reconnect_rec(out, ts, slot_start, imsi, cell, core, at0)
+                self._reconnect_rec(out, ts, slot_start, imsi, cell, core, at0, open_session=True)
             else:
                 self._down_cut_rec(out, ts, slot_start, imsi, cell, core, at0)
-        # 끝난 세션의 표식은 지운다 — 쌓이지 않게
-        held = self.__dict__.get("_enb_held")
-        if held:
-            live = {x.sid for x in self.sessions.active}
-            held &= live
-        reconn = self.__dict__.get("_enb_reconn")
-        if reconn:
-            alive = {x.user[0] for x in self.sessions.active if x.sid in (held or ())}
-            for k in [k for k in reconn if k not in alive]:
-                del reconn[k]
         for s in self.sessions.active:
             if s.cut_t >= 0:
                 continue
@@ -3970,12 +3962,11 @@ class PemdbGen:
             age = minute - hit[2]
             first_half = zlib.crc32(s.sid.encode()) % self.DOWN_CUT_MINUTES == 0
             if hit[0] == "ENB":
-                # **eNB 다운 — 세션은 코어에 살아 있다**(2026-11-04 원칙 · SGW 다운과 다르다).
-                # 끊지 않는다. 다운 시각부터 재연결까지 데이터가 멈추고(`freeze`), 그 시각에 이웃
-                # 셀로 넘어가(`relocate` · `Session.ho_at_t`) 같은 세션이 이어진다. 그 셀에서
-                # 재연결 Service Request 를 다음 분에 남긴다. C-Plane 해제 기록은 내지 않는다 —
-                # 기지국이 죽어 S1 해제 메시지가 오가지 않는다(MME 의 로컬 해제 · 프로브에 없다)
-                self._enb_down_hold(s, minute, slot_start, down, hit, relocate, later)
+                # **eNB 다운 — 붙어 있던 연결을 끊는다**(2026-11-26 사용자 「기존 연결 끊고, 인근 셀로 이동해서
+                # 연결해야지. 전부는 아니더라도」 · 11-04 「세션은 코어에 살아 있다」를 걷었다). 다운 시각에 세션을
+                # 끊고, 옆 셀이 닿는 사람만 몇 초 뒤 그 셀에서 새로 접속해 새 세션을 연다 — 닿지 않으면 기지국이
+                # 돌아올 때까지 연결이 없다(음영)
+                self._enb_down_cut(s, minute, slot_start, down, hit, relocate, later, seen)
                 continue
             # **SGW·PGW 다운 — 데이터는 다운 시각에 멈춘다**(장애 기록의 초 단위 시작 ·
             # `node_down_set` 의 `AT`). 시작 분이면 그 시각에, 그 뒤 분이면 분 시작에 끊는다 —
@@ -3997,38 +3988,29 @@ class PemdbGen:
         self._down_pending = later
         return out
 
-    def _enb_down_hold(self, s, minute: int, slot_start: float, down: dict, hit,
-                       relocate, later: list) -> None:
-        """다운 eNB 의 열린 세션 하나 — 데이터를 멈추고 이웃 셀로 잇는다. 세션마다 한 번만."""
-        held = self.__dict__.setdefault("_enb_held", set())
-        if s.sid in held:
-            return
-        held.add(s.sid)
-        rng = self.gen.rng
+    def _enb_down_cut(self, s, minute: int, slot_start: float, down: dict, hit,
+                      relocate, later: list, seen: set) -> None:
+        """다운 eNB 의 열린 세션 하나 — 다운 시각에 끊고, 옆 셀 재연결을 미룬다(2026-11-26).
+
+        * 세션은 다운 시각에 끊는다(`sessions.cut` — FIN 없이 `End` · 비정상 종료).
+        * **C-Plane 해제 기록은 내지 않는다.** 기지국이 죽어 S1 해제가 오가지 않고(MME 의 로컬 해제 · 프로브에
+          없다), 정지 eNB 의 다운 분은 통째로 「무호」여야 정지 판정(D4)이 선다 — 그 분에 절단 기록을 한 건이라도
+          내면 무호가 깨진다(`test_disaster` 의 정지 eNB 무호 시험). 끊김은 U-Plane 의 비정상 종료와 옆 셀의 새 접속으로 보인다.
+        * 옆 셀(`relocate`)이 있으면 재연결 시각(`DISASTER_RECONNECT_S`)에 그 셀에서 새 접속 — 기록은 다음 분 한 건이고
+          새 세션을 연다(`_reconnect_rec(open_session=True)`). 가입자당 한 번이다(TS 24.301 §5.6.1 · 접속은 하나다).
+          옆 셀이 없으면 복구까지 연결이 없다
+        """
         at = _scenarios.down_at(down, "ENB", hit[1])
-        at = slot_start if at is None or at < slot_start else at
-        # **재연결은 가입자당 한 번이다**(에스터 xfail · 2026-11-05). 단말 하나가 Service Request
-        # 한 번으로 모든 베어러를 되살린다(TS 24.301 §5.6.1 · 세션이 여럿이어도 RRC 연결은 하나다).
-        # 그래서 같은 가입자의 세션은 **첫 세션이 뽑은 시각에 모두 함께** 넘어가고 레코드도 한 건이다.
-        # 같은 다운(`at`)에 대한 것만 묶는다 — 다른 장애로 다시 다운되면 새로 뽑는다
-        reconn = self.__dict__.setdefault("_enb_reconn", {})
+        t_cut = at if (at is not None and at >= slot_start) else slot_start + 0.5
+        self.sessions.cut(s, t_cut)
         imsi = s.user[0]
-        prev = reconn.get(imsi)
-        if prev is None or prev[0] != at:
-            reconn[imsi] = prev = [at, at + rng.uniform(*_scenarios.DISASTER_RECONNECT_S), False]
-        gap = reconn[imsi][1] - at
-        span = max(1, s.span)
-        f0 = s.i / span + min(1.0, max(0.0, (at - max(s.t0, slot_start)) / 60.0)) / span
-        f1 = f0 + gap / 60.0 / span
-        if s.freeze is None and f1 < 1.0:
-            s.freeze = (f0, f1)
-        s.ho_at_t = at + gap                    # 이웃 셀로 넘어가는 시각 = 재연결
+        if imsi in seen:
+            return
+        seen.add(imsi)
         dst = relocate(s.cell) if relocate is not None else None
-        if dst is not None and not prev[2]:
-            # 재연결 Service Request — 다음 분(그 시각이 이 분 안이어도 레코드는 끝난 뒤다).
-            # 이웃을 찾은 첫 세션이 한 건을 낸다
-            prev[2] = True
-            later.append((s.user[0], dst, s.core, minute + 1, at + gap, "reconnect"))
+        if dst is not None:
+            gap = self.gen.rng.uniform(*_scenarios.DISASTER_RECONNECT_S)
+            later.append((imsi, dst, s.core, minute + 1, t_cut + gap, "reconnect"))
 
     def _person(self, imsi: str):
         """정지 기록을 낼 사람 — 기존 가입자, 없으면 추가 가입자(`extra_by_imsi`). 둘 다 아니면 None"""
@@ -4058,7 +4040,7 @@ class PemdbGen:
         """추가 가입자 명부의 정지 처리 — `_node_down_cuts` 의 규칙을 그대로 옮겼다.
 
         * SGW·PGW 정지 — 가입자 해시로 절반은 다음 분, 나머지는 그다음 분에 504 절단 기록(`_down_cut_rec`).
-        * eNB 정지 — 재연결 시각을 뽑아 이웃 셀이 있으면 다음 분에 재연결 Service Request(`_reconnect_rec`).
+        * eNB 정지 — 끊고, 이웃 셀이 있으면 다음 분에 재연결 Service Request(`_reconnect_rec`).
         * 끊었거나 옮긴 사람, 수명이 다한 사람은 명부에서 뺀다.
 
         **공용 난수를 얼려 둔다** — 기록 함수(`base_lte_call`·`_coerce`·`callflow.drop`)가 공용 난수를 쓴다.
@@ -4097,12 +4079,12 @@ class PemdbGen:
                 del live[imsi]
                 at = _scenarios.down_at(down, hit[0], hit[1])
                 if hit[0] == "ENB":
-                    # 세션 쪽 `_enb_down_hold` 와 같다 — 재연결 시각에 이웃 셀로, 기록은 다음 분 한 건
-                    at = slot_start if at is None or at < slot_start else at
+                    # 세션 쪽 `_enb_down_cut` 와 같다 — 끊고, 옆 셀이 있으면 재연결 기록(다음 분 한 건)
+                    t_cut = at if (at is not None and at >= slot_start) else slot_start + 0.5
                     dst = relocate(cell) if relocate is not None else None
                     if dst is not None:
                         gap = self.gen.rng.uniform(*_scenarios.DISASTER_RECONNECT_S)
-                        later.append((imsi, dst, core, minute + 1, at + gap, "reconnect"))
+                        later.append((imsi, dst, core, minute + 1, t_cut + gap, "reconnect"))
                     continue
                 first_half = zlib.crc32(imsi.encode()) % self.DOWN_CUT_MINUTES == 0
                 later.append((imsi, cell, core, minute + (1 if first_half else 2), at))
@@ -4113,11 +4095,12 @@ class PemdbGen:
         return out
 
     def _reconnect_rec(self, out: list, ts: datetime, slot_start: float,
-                       imsi: str, cell0, core, t_at: float | None) -> None:
-        """다운 eNB 에서 넘어온 단말의 **재연결 Service Request** — 성공 호, 같은 코어.
+                       imsi: str, cell0, core, t_at: float | None, open_session: bool = False) -> None:
+        """다운 eNB 에서 끊긴 단말의 **옆 셀 재연결 Service Request** — 성공 호, 같은 코어.
 
-        새 세션을 열지 않는다(`calls` 에 넣지 않는다) — 세션은 코어에 살아 있고 이웃 셀로 이어졌다.
-        `Service MO(3)` 이고 끝 시각은 재연결 시각 이후, 이 분 안이다(`fit_minute` 하한)
+        `Service MO(3)` 이고 끝 시각은 재연결 시각 이후, 이 분 안이다(`fit_minute` 하한). ``open_session`` 이면
+        이 호로 **새 세션을 연다**(2026-11-26 · 옛 세션은 다운 때 끊겼다) — 이번 분 호 목록에 넣을 `Call` 을
+        `_recon_calls` 에 둔다(`records` 가 다운 처리 뒤 받아 간다). 추가 가입자 경로는 세션이 없어 열지 않는다
         """
         gen = self.gen
         sub = self._person(imsi)
@@ -4133,6 +4116,21 @@ class PemdbGen:
         rec.set("MME_ID", core[0]); rec.set("SGW_ID", core[1]); rec.set("PGW_ID", core[2])
         _scenarios.fit_minute(rec, slot_start, t_at)
         out.append(rec.values)
+        if open_session:
+            outcome = self.sessions.classify(rec)
+            if outcome is not None:
+                idx = gen.index["lte_call"]
+                vals = rec.values
+                i_ct = idx.get("call_type", -1)
+                try:
+                    t_end = float(vals[idx["call_end_time"]] or slot_start)
+                except ValueError:
+                    t_end = slot_start
+                self.__dict__.setdefault("_recon_calls", []).append(Call(
+                    cell=cell, user=tuple(vals[idx[f]] for f in USER_FIELDS),
+                    apn=vals[idx["APN"]], t=t_end, outcome=outcome, rel=vals[idx["UEContextRelease_Cause"]],
+                    call_type=(vals[i_ct] if i_ct >= 0 else ""),
+                    net_mode=net_mode_of(gen, vals[idx["IMSI"]], vals[idx["initial_nr_conn_time"]])))
 
     def _down_cut_rec(self, out: list, ts: datetime, slot_start: float,
                       imsi: str, cell0, core, at: float | None = None) -> None:
