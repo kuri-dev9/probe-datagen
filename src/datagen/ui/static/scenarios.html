@@ -156,6 +156,10 @@
   .vols .vlat { font-size:12px; margin:4px 0; }
   @media (max-width:980px) { .vols { grid-template-columns:1fr; } }
   @media (max-width:980px) { .plain { grid-template-columns:1fr; } }
+  /* 아래 두 칸 — 「이렇게 만들고…」가 여섯 줄로 길어 오른쪽을 넓힌다(2:3 · 2026-11-26 사용자 「왼쪽으로 키우자」) */
+  .plain.two { grid-template-columns:minmax(0,2fr) minmax(0,3fr); }
+  @media (max-width:1100px) { .plain.two { grid-template-columns:1fr; } }
+  .plain.two>div:first-child p { font-size:14px; line-height:1.8; }
 
 /* 21·23 다시 그림 · 36 새 장 · 5·6·8 옵션 줄(2026-11-21) */
 
@@ -1305,7 +1309,7 @@ function plainTop(s){
         return `<li>${i>0?`<b>${esc(String(x).slice(0,i))}</b> — ${esc(String(x).slice(i+3))}`:esc(x)}</li>`; }).join('')}</ul>`
     : (Array.isArray(u.phases)&&u.phases.length
       ? `<ul class=flow>${u.phases.map(x=>`<li><b>${esc(x.at||'')}</b> — ${esc(x.what||'')}</li>`).join('')}</ul>` : '');
-  return explainTop(s)+`<div class=plain>`
+  return explainTop(s)+`<div class="plain two">`
     +box('어떤 장애인가요',what==null?none:`<p>${esc(what)}</p>`)
     +box('이렇게 만들고 이렇게 움직입니다',flow||none)
     +`</div>`;
