@@ -669,8 +669,10 @@ def _history_request(pem: dict, gen, scs: list, now: datetime | None = None) -> 
             # 결과는 원장 `CM_HIST_COPY` 에서 본다
             done.add(fid)
             waiting.pop(fid, None)
-            print(f"  ! 과거 데이터 요청 F-{fid} — 응답 시간 초과 · graphio 쪽 복사는 이어질 수 있어 다시 보내지 않는다"
-                  f"(원장 CM_HIST_COPY 확인)", flush=True)
+            # 끝났는지는 `history.repeat_after_min` 분 뒤 원장으로 본다 — 끊겼으면 한 번 다시 보낸다(`_history_timeout_recover`)
+            gen.__dict__.setdefault("_history_timeout", {})[fid] = [time.monotonic(), body, False]
+            print(f"  ! 과거 데이터 요청 F-{fid} — 응답 시간 초과 · graphio 쪽 복사는 이어질 수 있어 바로 다시 보내지 않는다"
+                  f"(원장 CM_HIST_COPY 를 {after}분 뒤 확인)", flush=True)
             continue
         except Exception as exc:                                    # noqa: BLE001 — 한 건 실패가 뒤를 막지 않는다
             tries[fid] = tries.get(fid, 0) + 1
@@ -733,6 +735,53 @@ def _history_repeat_recover(conn, pem: dict, gen, now: datetime) -> list[int]:
     if got:
         print(f"  반복 복사 되찾기 — 원장에 없는 매일 부하 {', '.join(f'F-{f}' for f in got)} 를 다시 보낸다", flush=True)
     return got
+
+
+def _history_timeout_recover(conn, pem: dict, gen) -> list[int]:
+    """**시간 초과로 접은 과거 데이터 요청이 끊겼으면 한 번 다시 보낸다**(2026-12-03 · 21번 F-656). 다시 보낸 장애 번호.
+
+    graphio 는 요청 안에서 복사를 끝까지 하므로 gen 의 10초 시간 초과 뒤에도 복사는 이어진다 — 그래서 바로 다시 보내지
+    않는다(`_history_request`). 그런데 F-656 은 복사 도중 web 이 다시 떠(15:53) 복사가 끊겼고 원장 `CM_HIST_COPY` 에 아무
+    것도 남지 않았다 — 다시 보내는 길이 없었다. 시간 초과 뒤 `history.repeat_after_min` 분(매일 부하 반복 복사와 같은 대기 ·
+    새 값 없음)이 지나면 원장을 보고 **행이 없거나 아직 `RUNNING`(graphio 가 시작할 때 남기는 표시)이면** 같은 본문을 한 번
+    다시 보낸다. 다시 보낸 것은 결과와 상관없이 더 보내지 않는다(겹쳐 돌면 web 을 무겁게 한다). graphio 는 같은 장애를
+    덮어쓰므로 멱등이다. 대기는 gen 메모리라 그 사이 gen 이 다시 뜨면 잊는다(매일 부하처럼 장애 표로 되찾지 않는다)"""
+    import urllib.request
+
+    pending: dict = gen.__dict__.get("_history_timeout") or {}
+    if not pending:
+        return []
+    hcfg = pem.get("history") or {}
+    wait = 60.0 * int(hcfg.get("repeat_after_min", 0) or 0)
+    base = str(pem.get("graphio_api") or "").rstrip("/")
+    due = [fid for fid, (t0, _b, sent) in pending.items() if not sent and time.monotonic() - t0 >= wait]
+    if not due or not base:
+        return []
+    with conn.cursor() as cur:
+        marks = ",".join(["%s"] * len(due))
+        cur.execute(f"SELECT FAULT_ID, STATUS FROM CM_HIST_COPY WHERE FAULT_ID IN ({marks})", due)
+        seen: dict[int, set] = {}
+        for fid, st in cur.fetchall():
+            seen.setdefault(int(fid), set()).add(str(st or ""))
+    resent = []
+    for fid in due:
+        sts = seen.get(fid)
+        if sts and "RUNNING" not in sts:
+            pending.pop(fid, None)                  # 끝났다(DONE·PARTIAL·FAILED) — 원장이 말한다
+            continue
+        pending[fid][2] = True
+        body = pending[fid][1]
+        req = urllib.request.Request(f"{base}/api/history/copy", data=json.dumps(body).encode("utf-8"),
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=10) as res:
+                res.read()
+            print(f"  과거 데이터 다시 요청 — F-{fid} · 원장 {'RUNNING 에 멈춤' if sts else '행 없음'} · 완료", flush=True)
+        except Exception as exc:                    # noqa: BLE001 — 시간 초과면 이번엔 graphio 가 끝까지 돈다
+            print(f"  과거 데이터 다시 요청 — F-{fid} · 원장 {'RUNNING 에 멈춤' if sts else '행 없음'} · "
+                  f"{type(exc).__name__} (더 보내지 않는다 · 원장 확인)", flush=True)
+        resent.append(fid)
+    return resent
 
 
 def _history_daily(sc) -> bool:
@@ -1446,6 +1495,7 @@ def cmd_run(args) -> int:
                 quake_done.update(_aside("지진 기록", control.record_quakes, conn, quakes) or ())
             _aside("정답 기록", _live_truth, P, gen, scs)
             _aside("반복 복사 되찾기", _history_repeat_recover, conn, pem, gen, ts)
+            _aside("과거 데이터 다시 요청", _history_timeout_recover, conn, pem, gen)
             _aside("과거 데이터 요청", _history_request, pem, gen, scs, now=ts)
 
             t0 = time.time()
@@ -1784,6 +1834,7 @@ def _pem_follow(conn, P, gen, w, last_done, *, umaps: dict,
                 print(f"  ! fault {fid} 해석 실패 — 건너뛴다", flush=True)
             _aside("정답 기록", _live_truth, P, gen, scs)
             _aside("반복 복사 되찾기", _history_repeat_recover, conn, pem or {}, gen, pending)
+            _aside("과거 데이터 다시 요청", _history_timeout_recover, conn, pem or {}, gen)
             _aside("과거 데이터 요청", _history_request, pem or {}, gen, scs, now=pending)
 
             t0 = time.time()
