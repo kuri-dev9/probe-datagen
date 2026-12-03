@@ -72,6 +72,17 @@ pemdb1:
   # 파일은 graphio 가 만든다(`python -m graphio geo-xw`). `gp.sh image-save`
   # 의 반출 묶음에 실리고, compose 가 호스트 것을 이 경로로 마운트한다.
   geo_crosswalk: /app/data/geo/code_crosswalk.json
+  #
+  # **위 값은 한국 파일이다** (2026-12-03). 일본 지도(`locale: jp`)면 `by_locale.jp` 가
+  # 이 값을 덮어야 한다 — 빠지면 셀 행정코드가 한국 crosswalk 로 매겨져 지도와 어긋난다.
+  # 컨테이너 경로로 적는다(`config/local.yaml` 의 같은 블록 · graphio docs/DEPLOY.md 0-5):
+  #
+  # by_locale:
+  #   jp:
+  #     geo_crosswalk: /app/data/geo/jp/code_crosswalk.json
+  #     geo_boundary: /app/data/geo/jp/N03-21_210101.json
+  #     geo_rail: /app/data/geo/jp/rail.json
+  #     geo_rivers: /app/data/geo/jp/rivers.json
 
   # ── 지도·3D 재생 배경 자료 — **컨테이너 안 경로다** (2026-11-26) ────────
   #
