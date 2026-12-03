@@ -29,6 +29,8 @@ SCENARIO_GLOSSARY = HERE / "config" / "scenario_glossary.json"
 SCENARIO_VOLUMES = {
     15: None,
     50: (HERE / "config" / "scenario_report_v50.json", HERE / "config" / "scenario_report_v50_ja.json"),
+    # 12-03 현장 통합 설치 뒤 생성량이 75% 다 — 그 판정을 15%·50% 칸에 적으면 다른 생성량 결과와 섞인다(12-04)
+    75: (HERE / "config" / "scenario_report_v75.json", HERE / "config" / "scenario_report_v75_ja.json"),
 }
 
 

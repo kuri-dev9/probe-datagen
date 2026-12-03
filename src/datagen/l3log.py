@@ -30,7 +30,8 @@ L3_DIR = HERE / "data" / "l3"
 REPORT = HERE / "config" / "scenario_report.json"
 #: 생성량(%)별 현황 파일 — 기록의 `volume` 이 고른다(2026-11-11). 없거나 15 면 `REPORT`. gen-ui
 #: `scenarios_api.SCENARIO_VOLUMES` 와 같은 파일이다
-REPORTS = {15: REPORT, 50: HERE / "config" / "scenario_report_v50.json"}
+REPORTS = {15: REPORT, 50: HERE / "config" / "scenario_report_v50.json",
+           75: HERE / "config" / "scenario_report_v75.json"}
 #: 보관 일수 — 오늘 포함 7일치 파일을 둔다(사용자 11-09)
 KEEP_DAYS = 7
 #: `latest.l3` 요약에 남기는 답 앞부분 길이 — 화면 표가 이 길이로 자른다
