@@ -1476,7 +1476,9 @@ function mergeVols(docs){
     if(x&&typeof x==='object'&&x.no!=null) (by[String(x.no)]=by[String(x.no)]||{})[v]={...x,_k:`${x.no}@${v}`};
   const scenarios=Object.values(by).map(o=>{
     const a=o['15'], b=o['50'];
-    const v=!a ? '50' : !b ? '15' : (at(b)>at(a) || (!at(a)&&at(b))) ? '50' : (at(a) ? '15' : '50');
+    let v=!(a||b) ? '75' : !a ? '50' : !b ? '15' : (at(b)>at(a) || (!at(a)&&at(b))) ? '50' : (at(a) ? '15' : '50');
+    // 75%(12-04)는 판정 시각이 더 늦을 때만 이긴다 — 판정이 빈 줄(`not_run`)이 옛 판정을 가리지 않게
+    if(o['75'] && at(o['75'])>at(o[v]||null)) v='75';
     return {...o[v], _vol:v, _by:o};
   });
   const ds=Object.values(docs).filter(Boolean);
@@ -1559,22 +1561,23 @@ async function load(){
   // 두 생성량을 함께 받는다(사용자 11-20 · 탭 없음). 한쪽만 실패하면 다른 쪽으로 그리고 실패를 말한다
   const get=async q=>{ try{ return await (await fetch('/api/scenario-report'+q,{cache:'no-store'})).json(); }
                        catch(e){ return null; } };
-  const [d15,d50]=await Promise.all([get(''),get('?volume=50')]);
+  // 75% 는 12-03 현장 통합 설치 뒤 생성량이다(12-04). 탭은 여전히 없다 — 목록 줄은 셋 중 최근 판정이다
+  const [d15,d50,d75]=await Promise.all([get(''),get('?volume=50'),get('?volume=75')]);
   const why=d=>!d ? T('서버 응답 없음') : d.reason==='missing' ? T('자료 파일이 없습니다 — {p}',{p:d.path})
                 : d.reason==='volume' ? T('서버가 모르는 생성량입니다 — {v}%',{v:d.volume})
                                        : T('자료 파일이 깨졌습니다 — {p} · {e}',{p:d.path,e:d.detail});
-  const okd=[d15,d50].filter(d=>d&&d.ok);
-  if(!okd.length){ warn(why(d15||d50),true); return; }
+  const okd=[d15,d50,d75].filter(d=>d&&d.ok);
+  if(!okd.length){ warn(why(d15||d50||d75),true); return; }
   // `find` 는 실패한 쪽이 null(서버 응답 없음)이면 null 을 돌려줘 경고가 빠졌다(에스터 11-20) — 자리로 찾는다
-  const badAt=[d15,d50].findIndex(d=>!d||!d.ok), d=okd[0];
+  const badAt=[d15,d50,d75].findIndex(d=>!d||!d.ok), d=okd[0];
   const herr=okd.map(x=>x.how_error).find(Boolean);
   // 만드는 방법은 없으면 칸만 숨긴다. 깨진 것은 말한다 — 조용히 숨기면 없는 것으로 읽힌다
-  warn(badAt>=0 ? why([d15,d50][badAt]) : herr ? T('자료 파일이 깨졌습니다 — {p} · {e}',{p:herr.path,e:herr.detail}) : '');
+  warn(badAt>=0 ? why([d15,d50,d75][badAt]) : herr ? T('자료 파일이 깨졌습니다 — {p} · {e}',{p:herr.path,e:herr.detail}) : '');
   // 내용이 그대로면 다시 그리지 않는다 — 읽던 자리와 스크롤을 건드리지 않게
-  const raw=JSON.stringify([d.ranks,d.unnumbered,d.retired,d.shown,d.equip_kinds,d15&&d15.report,d50&&d50.report,d.how,d15&&d15.report_ja,d50&&d50.report_ja,d.glossary,d.timing,d.l3,d.l3_broken]); if(raw===RAW) return;
+  const raw=JSON.stringify([d.ranks,d.unnumbered,d.retired,d.shown,d.equip_kinds,d15&&d15.report,d50&&d50.report,d75&&d75.report,d.how,d15&&d15.report_ja,d50&&d50.report_ja,d75&&d75.report_ja,d.glossary,d.timing,d.l3,d.l3_broken]); if(raw===RAW) return;
   RAW=raw; RANKS=d.ranks||{}; UNNUM=(d.unnumbered&&typeof d.unnumbered==='object')?d.unnumbered:{}; RETIRED=new Set((Array.isArray(d.retired)?d.retired:[]).map(String)); EQUIP=new Set(Array.isArray(d.equip_kinds)?d.equip_kinds:[]); HOW=d.how||{}; TIMING=d.timing||{};
   const pickDoc=x=>x&&x.ok ? (LANG==='ja'&&x.report_ja||x.report) : null;
-  DOC=mergeVols({'15':pickDoc(d15),'50':pickDoc(d50)});
+  DOC=mergeVols({'15':pickDoc(d15),'50':pickDoc(d50),'75':pickDoc(d75)});
   // 순서가 있는데 판정 자료에 줄이 없는 번호(한 번도 안 돌린 시나리오 · 36번)는 「미실행」 줄로 세운다 — 빠지면 없는 시나리오로 읽힌다
   const have=new Set(DOC.scenarios.map(x=>String(x.no)));
   for(const [no,x] of Object.entries(d.shown||{})) if(!have.has(no)&&!RETIRED.has(no))

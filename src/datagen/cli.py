@@ -3091,8 +3091,8 @@ def main(argv=None) -> int:
     l3.add_argument("op", choices=("add", "annotate", "prune"))
     l3.add_argument("file", nargs="?", help="add: 기록 JSON 파일 (객체 하나 또는 목록) · "
                     "annotate: 해석 JSON {annotate:{fault, at?}, turns:[{n, q_ko, answer_ko}]}")
-    l3.add_argument("--volume", type=int, choices=(15, 50), default=None,
-                    help="생성량(%%) — 기록에 volume 칸이 없을 때 채운다. 50 은 scenario_report_v50.json 을 갱신한다")
+    l3.add_argument("--volume", type=int, choices=(15, 50, 75), default=None,
+                    help="생성량(%%) — 기록에 volume 칸이 없을 때 채운다. 50·75 는 scenario_report_v50·v75.json 을 갱신한다")
     l3.set_defaults(fn=cmd_l3)
 
     # 마스터 토폴로지 — **1회성이다.** `pemfill`·`run` 은 상주하며 마스터를

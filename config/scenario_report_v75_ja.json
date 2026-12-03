@@ -1,0 +1,2334 @@
+{
+ "scenarios": {
+  "11": {
+   "name": {
+    "h": "3221d355cc",
+    "ja": "作業・設定変更の疑い (特定APN)"
+   },
+   "what": {
+    "h": "720a302ae8",
+    "ja": "作業や設定変更の後、特定のMMEの特定のAPNだけ接続が階段状に落ちます。"
+   },
+   "setup.target": {
+    "h": "71c6377877",
+    "ja": "最も忙しいMMEを自動で選び、そのMMEの1つのAPNに掛けます。"
+   },
+   "setup.phases.0.at": {
+    "h": "ae82325935",
+    "ja": "0~10分"
+   },
+   "setup.phases.0.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.params.0.name": {
+    "h": "2c8bea3599",
+    "ja": "失敗比率"
+   },
+   "setup.params.0.value": {
+    "h": "85b4f4b8c9",
+    "ja": "強度1.0で85%"
+   },
+   "setup.params.1.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.1.value": {
+    "h": "ca527db53e",
+    "ja": "8分、終了後に判定確定まで約7分"
+   }
+  },
+  "notes": {
+   "0": {
+    "h": "1a2865e945",
+    "ja": "生成量75%(12-03 現場統合設置後)の判定セットです。シナリオ定義は50%セットと同じで、判定は空の状態から始めます。"
+   }
+  },
+  "2": {
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "6c6ba4ecad",
+    "ja": "徐々に上がります"
+   },
+   "setup.phases.1.at": {
+    "h": "f755582cc3",
+    "ja": "3~7分"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.at": {
+    "h": "6c53acb2cb",
+    "ja": "7~10分"
+   },
+   "setup.phases.2.what": {
+    "h": "4ca0869a6a",
+    "ja": "徐々に下がります"
+   },
+   "setup.params.0.name": {
+    "h": "689e62ecd0",
+    "ja": "影響を受ける呼の比率"
+   },
+   "setup.params.2.name": {
+    "h": "eaf956b489",
+    "ja": "接続遅延"
+   },
+   "setup.params.3.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.3.value": {
+    "h": "1dc68a2974",
+    "ja": "11分、終了後に判定が確定するまで約7分"
+   },
+   "setup.target": {
+    "h": "8fe6733b39",
+    "ja": "隣り合う基地局のまとまり(10~15セル)を自動で選びます。"
+   },
+   "setup.params.0.value": {
+    "h": "41ea1d1812",
+    "ja": "強度 1.0 で60%"
+   },
+   "name": {
+    "h": "27aa2856f9",
+    "ja": "無線品質の低下"
+   },
+   "what": {
+    "h": "49087efc3d",
+    "ja": "ある地域の無線区間が悪化して接続が遅くなり、接続失敗と無線切断がともに増えます。"
+   },
+   "setup.params.1.name": {
+    "h": "0469d439a7",
+    "ja": "影響を受ける呼の構成"
+   },
+   "setup.params.1.value": {
+    "h": "9e4ddcd2e6",
+    "ja": "接続失敗20・無線切断30・遅延のみ50"
+   },
+   "setup.params.2.value": {
+    "h": "6b7bc41293",
+    "ja": "平常時の2.4倍"
+   }
+  },
+  "1": {
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "6c6ba4ecad",
+    "ja": "徐々に上がります"
+   },
+   "setup.phases.1.at": {
+    "h": "f755582cc3",
+    "ja": "3~7分"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.at": {
+    "h": "6c53acb2cb",
+    "ja": "7~10分"
+   },
+   "setup.phases.2.what": {
+    "h": "4ca0869a6a",
+    "ja": "徐々に下がります"
+   },
+   "setup.params.1.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.1.value": {
+    "h": "1dc68a2974",
+    "ja": "11分、終了後に判定が確定するまで約7分"
+   },
+   "setup.params.0.value": {
+    "h": "41ea1d1812",
+    "ja": "強度 1.0 で60%"
+   },
+   "setup.params.0.name": {
+    "h": "92b5fa0041",
+    "ja": "セッション拒否比率"
+   },
+   "name": {
+    "h": "fdf475dead",
+    "ja": "データ中継装置の飽和"
+   },
+   "what": {
+    "h": "14d281a16a",
+    "ja": "SGW のセッションリソースが尽き、新しいセッション要求が拒否されます。すでに接続しているセッションはそのまま維持されます。"
+   },
+   "setup.target": {
+    "h": "731b3b0273",
+    "ja": "候補(最大の SGW に対しセル数50%以上)の中から注入ごとに SGW を1つ抽選し、その SGW を通るセルすべてに適用します。"
+   }
+  },
+  "3": {
+   "setup.phases.0.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.params.1.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.1.value": {
+    "h": "ca527db53e",
+    "ja": "8分、終了後に判定確定まで約7分"
+   },
+   "setup.phases.0.at": {
+    "h": "83c03bc47d",
+    "ja": "0~8分"
+   },
+   "name": {
+    "h": "fc1ade647b",
+    "ja": "データ関門(SGW)の停止"
+   },
+   "what": {
+    "h": "ef898732e7",
+    "ja": "SGW 1台が応答を止めます。その SGW の開いているセッションはすぐ切れ、新しいセッション設定の呼(Attach・Service)は失敗します。TAU・Detach の呼は MME だけを通る信号なのでそのまま残ります。"
+   },
+   "setup.target": {
+    "h": "85450f2227",
+    "ja": "最も忙しい SGW を自動で選びます。地図で SGW を直接指定することもできます。"
+   },
+   "setup.params.0.name": {
+    "h": "368a5f6ff8",
+    "ja": "影響範囲"
+   },
+   "setup.params.0.value": {
+    "h": "6d4d1d2157",
+    "ja": "対象 SGW の新しいセッション設定の呼(Attach・Service)が失敗 · TAU・Detach はそのまま"
+   },
+   "setup.params.2.name": {
+    "h": "4d3423d2c6",
+    "ja": "S11 無応答判定の待ち(設定値)"
+   },
+   "setup.params.2.value": {
+    "h": "a769521849",
+    "ja": "設定に5秒と書かれているが実際のレコードには使われません(コードが読むだけ)"
+   }
+  },
+  "4": {
+   "setup.phases.0.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.params.1.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.phases.0.at": {
+    "h": "ae82325935",
+    "ja": "0~10分"
+   },
+   "setup.params.1.value": {
+    "h": "ca527db53e",
+    "ja": "8分、終了後に判定確定まで約7分"
+   },
+   "name": {
+    "h": "ffa3375b03",
+    "ja": "加入者認証の失敗 (HSS)"
+   },
+   "what": {
+    "h": "d9dad4b0ea",
+    "ja": "MMEとHSSの間の認証が拒否されます。対象MMEを通る呼のうち認証手順が付いた呼(auth_attempt_flag 1)の半分が阻害されます。呼全体の半分ではありません。"
+   },
+   "setup.target": {
+    "h": "985db99253",
+    "ja": "最も忙しいMMEを自動で選びます。SGW・eNBを指定して掛けることもできます。"
+   },
+   "setup.params.0.name": {
+    "h": "ce39aa70d9",
+    "ja": "認証拒否の割合"
+   },
+   "setup.params.0.value": {
+    "h": "fe6e0bb514",
+    "ja": "認証を試みた呼のうち、強度1.0で50%"
+   }
+  },
+  "5": {
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "6c6ba4ecad",
+    "ja": "徐々に上がります"
+   },
+   "setup.phases.1.at": {
+    "h": "f755582cc3",
+    "ja": "3~7分"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.at": {
+    "h": "6c53acb2cb",
+    "ja": "7~10分"
+   },
+   "setup.phases.2.what": {
+    "h": "4ca0869a6a",
+    "ja": "徐々に下がります"
+   },
+   "setup.params.2.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.2.value": {
+    "h": "1dc68a2974",
+    "ja": "11分、終了後に判定が確定するまで約7分"
+   },
+   "setup.params.0.name": {
+    "h": "8c4fd9632a",
+    "ja": "DNS応答遅延"
+   },
+   "setup.params.1.name": {
+    "h": "37f0cdce9d",
+    "ja": "DNS失敗比率"
+   },
+   "name": {
+    "h": "20895eea14",
+    "ja": "アプリ初回接続失敗"
+   },
+   "what": {
+    "h": "78bebf433f",
+    "ja": "対象PGWを通るDNS問い合わせの一部が失敗します(サーバーエラー応答または無応答)。応答時間は延ばさず、ドメインを問わずすべてのドメインに掛けます。"
+   },
+   "setup.target": {
+    "h": "186bb1c8fa",
+    "ja": "最も忙しいPGWを自動で選び、当該PGWを通るDNS問い合わせに掛けます。"
+   },
+   "setup.params.0.value": {
+    "h": "859b5257f8",
+    "ja": "なし — このシナリオは失敗だけを作ります"
+   },
+   "setup.params.1.value": {
+    "h": "b75d3075af",
+    "ja": "全DNS問い合わせの強度1.0で70%(ドメインを選ばない)"
+   }
+  },
+  "6": {
+   "setup.phases.0.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.params.1.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.phases.0.at": {
+    "h": "ae82325935",
+    "ja": "0~10分"
+   },
+   "setup.params.0.value": {
+    "h": "85b4f4b8c9",
+    "ja": "強度1.0で85%"
+   },
+   "setup.params.1.value": {
+    "h": "ca527db53e",
+    "ja": "8分、終了後に判定確定まで約7分"
+   },
+   "name": {
+    "h": "764d9b7586",
+    "ja": "特定サイトのエラー"
+   },
+   "what": {
+    "h": "269c92e8ff",
+    "ja": "特定の外部サイトがサーバーエラー(5xx)を返します。網の指標は正常です。"
+   },
+   "setup.target": {
+    "h": "3978fbec3e",
+    "ja": "自動選択は全国。ドメインを1つ選び、そのドメインを使う全国の呼に掛けます。SGWを指定するとその範囲に絞ります。"
+   },
+   "setup.params.0.name": {
+    "h": "e2348c1eef",
+    "ja": "5xx応答の割合"
+   }
+  },
+  "7": {
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "6c6ba4ecad",
+    "ja": "徐々に上がります"
+   },
+   "setup.phases.1.at": {
+    "h": "f755582cc3",
+    "ja": "3~7分"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.at": {
+    "h": "6c53acb2cb",
+    "ja": "7~10分"
+   },
+   "setup.phases.2.what": {
+    "h": "4ca0869a6a",
+    "ja": "徐々に下がります"
+   },
+   "setup.params.1.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.1.value": {
+    "h": "1dc68a2974",
+    "ja": "11分、終了後に判定が確定するまで約7分"
+   },
+   "setup.target": {
+    "h": "a7d120afea",
+    "ja": "市区町村を1つ自動で選び、その市区町村のセル全部に掛けます。"
+   },
+   "setup.params.0.value": {
+    "h": "2f81f1d847",
+    "ja": "強度1.0で80%"
+   },
+   "setup.params.0.name": {
+    "h": "0b3f1f83fd",
+    "ja": "影響セッション比率"
+   },
+   "name": {
+    "h": "e58d89f41d",
+    "ja": "伝送網損失による地域速度低下"
+   },
+   "what": {
+    "h": "f2bad3d69f",
+    "ja": "ある地域の伝送区間でパケットが失われ、ダウンロードの再送と遅延が増えます。接続手順は正常です。"
+   }
+  },
+  "8": {
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "6c6ba4ecad",
+    "ja": "徐々に上がります"
+   },
+   "setup.phases.1.at": {
+    "h": "f755582cc3",
+    "ja": "3~7分"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.at": {
+    "h": "6c53acb2cb",
+    "ja": "7~10分"
+   },
+   "setup.phases.2.what": {
+    "h": "4ca0869a6a",
+    "ja": "徐々に下がります"
+   },
+   "setup.params.1.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.1.value": {
+    "h": "1dc68a2974",
+    "ja": "11分、終了後に判定が確定するまで約7分"
+   },
+   "setup.params.0.name": {
+    "h": "6cefc90913",
+    "ja": "対象機種の失敗比率"
+   },
+   "setup.params.0.value": {
+    "h": "f165ec75e9",
+    "ja": "強度1.0で70%"
+   },
+   "name": {
+    "h": "5b98611cb7",
+    "ja": "特定機種の接続不可"
+   },
+   "what": {
+    "h": "adf3c31bc7",
+    "ja": "特定の端末機種だけが接続に失敗します。ほかの機種は同じ場所でも正常です。"
+   },
+   "setup.target": {
+    "h": "073c4aac94",
+    "ja": "装置は選びません。端末数上位の機種(3位から)の中から注入ごとに順番に1機種を選び、その機種の全国に掛けます。セルは全国に散らばります。"
+   }
+  },
+  "9": {
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "6c6ba4ecad",
+    "ja": "徐々に上がります"
+   },
+   "setup.phases.1.at": {
+    "h": "f755582cc3",
+    "ja": "3~7分"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.at": {
+    "h": "6c53acb2cb",
+    "ja": "7~10分"
+   },
+   "setup.phases.2.what": {
+    "h": "4ca0869a6a",
+    "ja": "徐々に下がります"
+   },
+   "setup.params.1.name": {
+    "h": "689e62ecd0",
+    "ja": "影響を受ける呼の比率"
+   },
+   "setup.params.1.value": {
+    "h": "ac1fa0e6b2",
+    "ja": "強度1.0で50%"
+   },
+   "setup.params.3.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.3.value": {
+    "h": "1dc68a2974",
+    "ja": "11分、終了後に判定が確定するまで約7分"
+   },
+   "setup.params.2.name": {
+    "h": "26dceb71ff",
+    "ja": "対象セルの呼の充填"
+   },
+   "name": {
+    "h": "e2828c7f2a",
+    "ja": "移動中の切断"
+   },
+   "what": {
+    "h": "5159c963a7",
+    "ja": "隣接セル間のハンドオーバーが失敗し、通話やデータが切断されます。"
+   },
+   "setup.target": {
+    "h": "f4185c77fe",
+    "ja": "向きを揃えた隣接セルの帯を自動で選びます。セルは15個前後です。"
+   },
+   "setup.params.0.name": {
+    "h": "7d2fb02647",
+    "ja": "PSF判定の呼種別"
+   },
+   "setup.params.0.value": {
+    "h": "860188012e",
+    "ja": "呼種別を問わず合算します(11-06変更 — 以前はServiceのみ数えていた)"
+   },
+   "setup.params.2.value": {
+    "h": "224a499243",
+    "ja": "セルあたり毎分16呼まで埋めます(11-06 8呼から引き上げ — セルあたり5分の遷移サンプルを判定最小20に届かせるための値)"
+   }
+  },
+  "10": {
+   "name": {
+    "h": "a6d57315f3",
+    "ja": "接続管理装置の過負荷"
+   },
+   "what": {
+    "h": "9abee7c20b",
+    "ja": "MMEが処理容量を超えて接続が遅れ、一部の接続はMMEが混雑を理由に拒否します。影響が次第に広がります。"
+   },
+   "setup.target": {
+    "h": "00677ea55a",
+    "ja": "候補の中(最大のMMEに対するセル数が50%以上)から注入ごとにMMEを1つ抽選し、そのMMEを通るセル全部に掛けます。"
+   },
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "6c6ba4ecad",
+    "ja": "徐々に上がります"
+   },
+   "setup.phases.1.at": {
+    "h": "f755582cc3",
+    "ja": "3~7分"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.at": {
+    "h": "6c53acb2cb",
+    "ja": "7~10分"
+   },
+   "setup.phases.2.what": {
+    "h": "4ca0869a6a",
+    "ja": "徐々に下がります"
+   },
+   "setup.params.0.name": {
+    "h": "689e62ecd0",
+    "ja": "影響を受ける呼の比率"
+   },
+   "setup.params.0.value": {
+    "h": "ac1fa0e6b2",
+    "ja": "強度1.0で50%"
+   },
+   "setup.params.1.name": {
+    "h": "eaf956b489",
+    "ja": "接続遅延"
+   },
+   "setup.params.1.value": {
+    "h": "d6b5e621df",
+    "ja": "平常の3.2倍"
+   },
+   "setup.params.2.name": {
+    "h": "b6d6f4b287",
+    "ja": "コア遅延"
+   },
+   "setup.params.2.value": {
+    "h": "41e2eb7462",
+    "ja": "平常の2.3倍"
+   },
+   "setup.params.3.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.3.value": {
+    "h": "1dc68a2974",
+    "ja": "11分、終了後に判定が確定するまで約7分"
+   }
+  },
+  "12": {
+   "setup.phases.0.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.params.1.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.phases.0.at": {
+    "h": "ae82325935",
+    "ja": "0~10分"
+   },
+   "setup.params.1.value": {
+    "h": "ca527db53e",
+    "ja": "8分、終了後に判定確定まで約7分"
+   },
+   "name": {
+    "h": "121ab5af9e",
+    "ja": "データ正常・音声通話不可"
+   },
+   "what": {
+    "h": "bf0dca09f7",
+    "ja": "VoLTE に使う IMS 接続のみ失敗します。一般のデータ接続は正常です。"
+   },
+   "setup.target": {
+    "h": "86c843ca3e",
+    "ja": "最も忙しい SGW を自動で選びます。PGW を指定して掛けることもできます。"
+   },
+   "setup.params.0.name": {
+    "h": "690598bc86",
+    "ja": "IMS 接続の失敗比率"
+   },
+   "setup.params.0.value": {
+    "h": "2f81f1d847",
+    "ja": "強度1.0で80%"
+   }
+  },
+  "13": {
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "6c6ba4ecad",
+    "ja": "徐々に上がります"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.what": {
+    "h": "4ca0869a6a",
+    "ja": "徐々に下がります"
+   },
+   "setup.params.2.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.2.value": {
+    "h": "1dc68a2974",
+    "ja": "11分、終了後に判定が確定するまで約7分"
+   },
+   "name": {
+    "h": "cdb558d716",
+    "ja": "5G接続不良"
+   },
+   "what": {
+    "h": "59cfe6cfeb",
+    "ja": "5G NSA端末はLTEには接続するが、NR側の接続が成立しません。"
+   },
+   "setup.target": {
+    "h": "397698e924",
+    "ja": "5G 対応基地局の中から、隣り合う基地局のまとまり(10~15セル)を自動で選びます。"
+   },
+   "setup.phases.1.at": {
+    "h": "5504baa4e2",
+    "ja": "3~27分"
+   },
+   "setup.phases.2.at": {
+    "h": "d8de23cbb1",
+    "ja": "27~30分"
+   },
+   "setup.params.0.name": {
+    "h": "d4516a0280",
+    "ja": "NR不成立の比率"
+   },
+   "setup.params.0.value": {
+    "h": "13a65b1b59",
+    "ja": "強度1.0で95%"
+   },
+   "setup.params.1.name": {
+    "h": "886761b93d",
+    "ja": "NR対応eNBの比率"
+   }
+  },
+  "14": {
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "6c6ba4ecad",
+    "ja": "徐々に上がります"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.what": {
+    "h": "4ca0869a6a",
+    "ja": "徐々に下がります"
+   },
+   "setup.params.3.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.3.value": {
+    "h": "1dc68a2974",
+    "ja": "11分、終了後に判定が確定するまで約7分"
+   },
+   "setup.phases.1.at": {
+    "h": "5504baa4e2",
+    "ja": "3~27分"
+   },
+   "setup.phases.2.at": {
+    "h": "d8de23cbb1",
+    "ja": "27~30分"
+   },
+   "name": {
+    "h": "05a2ffb21b",
+    "ja": "帰宅ラッシュ時の駅前速度低下"
+   },
+   "what": {
+    "h": "8338349e8e",
+    "ja": "夕方のラッシュ時に駅周辺へ人が集まり(平常の最大1.8倍)、セルが混雑します。混雑したセルではすべてのセッションの応答が遅くなり、ダウンロード速度が下がります。接続手順は正常です。"
+   },
+   "setup.target": {
+    "h": "1a088f7b80",
+    "ja": "駅周辺エリアを地図上の矩形で指定します。自動選択は、平常時に人がいるAREA1マスとそれに最も近い3マスの計4マスのセル全部です(F-157はセル640個・eNB約190個)。全国の生成量は変わらず、対象セルが呼を受ける割合が最大1.8倍になります。"
+   },
+   "setup.params.0.name": {
+    "h": "b69e068942",
+    "ja": "品質が悪化するセッション"
+   },
+   "setup.params.0.value": {
+    "h": "a31049e77f",
+    "ja": "混雑したセルのセッションすべて(人を選んで分けません)"
+   },
+   "setup.params.1.name": {
+    "h": "b3d5d1f4ec",
+    "ja": "混雑中の RTT"
+   },
+   "setup.params.2.name": {
+    "h": "b7489a2c64",
+    "ja": "人(呼)の数"
+   },
+   "setup.params.2.value": {
+    "h": "f929e1abd9",
+    "ja": "平常の最大1.8倍(強度に比例)"
+   }
+  },
+  "16": {
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "6c6ba4ecad",
+    "ja": "徐々に上がります"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.what": {
+    "h": "4ca0869a6a",
+    "ja": "徐々に下がります"
+   },
+   "setup.params.4.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.4.value": {
+    "h": "1dc68a2974",
+    "ja": "11分、終了後に判定が確定するまで約7分"
+   },
+   "setup.phases.1.at": {
+    "h": "5504baa4e2",
+    "ja": "3~27分"
+   },
+   "setup.phases.2.at": {
+    "h": "d8de23cbb1",
+    "ja": "27~30分"
+   },
+   "name": {
+    "h": "e4434272e5",
+    "ja": "5G表示中の速度低下"
+   },
+   "what": {
+    "h": "641dc8398c",
+    "ja": "5G表示なのに5Gの体感速度が遅いです。5G無線(NR)側が混雑して5Gで接続したセッションのスループットだけが下がる障害で、同じセルの4G利用者は正常です。"
+   },
+   "setup.target": {
+    "h": "22891a8ad3",
+    "ja": "市区町村内で NR 可能なセルを選び、隣接 eNB の10~15セルの群を自動で取ります。"
+   },
+   "setup.params.0.name": {
+    "h": "423b2a68ae",
+    "ja": "5Gセッションのヒット"
+   },
+   "setup.params.0.value": {
+    "h": "41ad02e20f",
+    "ja": "対象セルの5Gセッションすべて(4Gセッションはそのまま)"
+   },
+   "setup.params.1.name": {
+    "h": "974cda40bd",
+    "ja": "対象セルの呼で加重"
+   },
+   "setup.params.1.value": {
+    "h": "e804f505b0",
+    "ja": "3倍"
+   },
+   "setup.params.2.name": {
+    "h": "b7eb060991",
+    "ja": "スループット低下"
+   },
+   "setup.params.2.value": {
+    "h": "41ea1d1812",
+    "ja": "強度 1.0 で60%"
+   },
+   "setup.params.3.name": {
+    "h": "26dceb71ff",
+    "ja": "対象セルの呼の充填"
+   },
+   "setup.params.3.value": {
+    "h": "7c61b9a967",
+    "ja": "セルあたり毎分8呼まで補充します"
+   }
+  },
+  "18": {
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "6c6ba4ecad",
+    "ja": "徐々に上がります"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.what": {
+    "h": "4ca0869a6a",
+    "ja": "徐々に下がります"
+   },
+   "setup.params.1.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.1.value": {
+    "h": "1dc68a2974",
+    "ja": "11分、終了後に判定が確定するまで約7分"
+   },
+   "setup.params.0.value": {
+    "h": "41ea1d1812",
+    "ja": "強度 1.0 で60%"
+   },
+   "name": {
+    "h": "c84eeae6b9",
+    "ja": "5Gデータ関門(UPF)の資源枯渇"
+   },
+   "what": {
+    "h": "bde5c564e1",
+    "ja": "SA UPF リソース枯渇を EPC の SGW リソース枯渇として再現します。1番と同じデータであり、UPF であるとは主張しません。EPC プローブのため5G コアの記録がなく、同じ原理(装置のリソース枯渇を最初のエラーで特定する)を EPC 区間で示します。"
+   },
+   "setup.target": {
+    "h": "e79035ce09",
+    "ja": "1番と同じです。"
+   },
+   "setup.phases.1.at": {
+    "h": "b716803dbf",
+    "ja": "3~8分"
+   },
+   "setup.phases.2.at": {
+    "h": "e3fa6f8c0a",
+    "ja": "8~11分"
+   },
+   "setup.params.0.name": {
+    "h": "92b5fa0041",
+    "ja": "セッション拒否比率"
+   }
+  },
+  "17": {
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "name": {
+    "h": "68f3b7494e",
+    "ja": "5G不可による4G集中"
+   },
+   "what": {
+    "h": "fe1c340674",
+    "ja": "5G基地局(gNB)が止まり、平常時はSAにいて見えない5G端末が一地域のLTEに移ってきて現れ、その地域のLTEで5G(NSA)を併用していた端末も5G接続を失います。23番の5G接続不良は基地局が生きていて5G接続だけが失敗するもので、異なります。判定は5G設備を名指ししません(XDRにgNBの情報がありません)。"
+   },
+   "setup.target": {
+    "h": "36fbc74418",
+    "ja": "平常時に人がいる1km AREA1マスと最も近い3マス、計4マスのセル全部を自動で選びます(F-158はセル269個・eNB約85個)。マスの一部しか覆えない運を無くしました。"
+   },
+   "setup.phases.0.what": {
+    "h": "9993ed6e22",
+    "ja": "端末が LTE に移ってきます"
+   },
+   "setup.phases.1.at": {
+    "h": "45088a9893",
+    "ja": "3~15分"
+   },
+   "setup.phases.1.what": {
+    "h": "8d2d6eecd5",
+    "ja": "移ってきた状態が続きます"
+   },
+   "setup.phases.2.at": {
+    "h": "dfaa857a54",
+    "ja": "15~18分"
+   },
+   "setup.phases.2.what": {
+    "h": "dff22776c0",
+    "ja": "端末が5G に戻ります"
+   },
+   "setup.params.0.name": {
+    "h": "48a59e694d",
+    "ja": "隠れた SA 端末"
+   },
+   "setup.params.0.value": {
+    "h": "1033f3af4b",
+    "ja": "加入者プールの35%"
+   },
+   "setup.params.1.name": {
+    "h": "6648206e2c",
+    "ja": "移ってくるまでにかかる時間"
+   },
+   "setup.params.1.value": {
+    "h": "0024438cbb",
+    "ja": "端末ごとに0~3分"
+   },
+   "setup.params.2.name": {
+    "h": "7dc09d422f",
+    "ja": "遷移してくる手順のうち TAU の分"
+   },
+   "setup.params.3.name": {
+    "h": "a51aeb5d21",
+    "ja": "加算されるレコードの上限"
+   },
+   "setup.params.3.value": {
+    "h": "ad37e544ab",
+    "ja": "平常時の呼の0.5倍"
+   }
+  },
+  "15": {
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "6c6ba4ecad",
+    "ja": "徐々に上がります"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.what": {
+    "h": "4ca0869a6a",
+    "ja": "徐々に下がります"
+   },
+   "setup.params.5.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.5.value": {
+    "h": "1dc68a2974",
+    "ja": "11分、終了後に判定が確定するまで約7分"
+   },
+   "setup.phases.1.at": {
+    "h": "5504baa4e2",
+    "ja": "3~27分"
+   },
+   "setup.phases.2.at": {
+    "h": "d8de23cbb1",
+    "ja": "27~30分"
+   },
+   "setup.params.4.name": {
+    "h": "26dceb71ff",
+    "ja": "対象セルの呼の充填"
+   },
+   "setup.params.4.value": {
+    "h": "7c61b9a967",
+    "ja": "セルあたり毎分8呼まで補充します"
+   },
+   "name": {
+    "h": "7401f8fec3",
+    "ja": "山手線5G不安定"
+   },
+   "what": {
+    "h": "21a9663fba",
+    "ja": "山手線の区間で4Gと5Gを行き来するとき、切り替え直後の数秒間データが止まります。接続手順は正常ですが、5G可能な呼の一部(強度1.0で約35%)は5G接続も外れます。"
+   },
+   "setup.target": {
+    "h": "523a35c16e",
+    "ja": "山手線の路線一本から範囲(%)分のセルを自動で選びます。100%は一周全体で、それ未満はセル3~6個の異常兆候を駅一つ以上離して散らします。最小15セルです。"
+   },
+   "setup.params.0.name": {
+    "h": "f6b7b470d6",
+    "ja": "範囲"
+   },
+   "setup.params.0.value": {
+    "h": "d0608d190c",
+    "ja": "既定50% · 10~100% · 路線セル × 範囲、最小15セル"
+   },
+   "setup.params.1.name": {
+    "h": "0b3f1f83fd",
+    "ja": "影響セッション比率"
+   },
+   "setup.params.1.value": {
+    "h": "5e6fb46e1a",
+    "ja": "切り替えたセッションの90%(強度固定 — 強度は範囲で変わった)"
+   },
+   "setup.params.2.name": {
+    "h": "473f93e476",
+    "ja": "切り替え直後の停滞"
+   },
+   "setup.params.2.value": {
+    "h": "d5faeb4053",
+    "ja": "3~8秒"
+   },
+   "setup.params.3.name": {
+    "h": "a9ce001edd",
+    "ja": "1呼あたりのNR変化"
+   },
+   "setup.params.3.value": {
+    "h": "5b08f7aa81",
+    "ja": "平常の3倍"
+   },
+   "setup.params.6.name": {
+    "h": "0e0bbf7e6d",
+    "ja": "推奨開始時間帯"
+   },
+   "setup.params.6.value": {
+    "h": "c345135513",
+    "ja": "通勤 07~09時・17~19時 — この時間帯にだけ立つ障害です。注入タブの仮想時刻ボタン(08:00・18:00)で合わせてから入れます"
+   }
+  },
+  "19": {
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "6c6ba4ecad",
+    "ja": "徐々に上がります"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.what": {
+    "h": "4ca0869a6a",
+    "ja": "徐々に下がります"
+   },
+   "setup.params.0.name": {
+    "h": "689e62ecd0",
+    "ja": "影響を受ける呼の比率"
+   },
+   "setup.params.0.value": {
+    "h": "ac1fa0e6b2",
+    "ja": "強度1.0で50%"
+   },
+   "setup.params.1.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.1.value": {
+    "h": "1dc68a2974",
+    "ja": "11分、終了後に判定が確定するまで約7分"
+   },
+   "name": {
+    "h": "85ddd7a7dd",
+    "ja": "5G接続管理(AMF)の過負荷が拡大"
+   },
+   "what": {
+    "h": "12675765bd",
+    "ja": "AMF 過負荷の拡散を EPC の MME 過負荷として再現します。10番と同じデータであり、AMF であるとは主張しません。"
+   },
+   "setup.target": {
+    "h": "f5e9800cd3",
+    "ja": "候補案(最大のMMEに対するセル数50%以上)から、注入のたびにMMEを1つ抽選します。"
+   },
+   "setup.phases.1.at": {
+    "h": "b716803dbf",
+    "ja": "3~8分"
+   },
+   "setup.phases.2.at": {
+    "h": "e3fa6f8c0a",
+    "ja": "8~11分"
+   }
+  },
+  "20": {
+   "setup.phases.0.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.params.1.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.1.value": {
+    "h": "ca527db53e",
+    "ja": "8分、終了後に判定確定まで約7分"
+   },
+   "setup.params.0.name": {
+    "h": "690598bc86",
+    "ja": "IMS 接続の失敗比率"
+   },
+   "setup.params.0.value": {
+    "h": "2f81f1d847",
+    "ja": "強度1.0で80%"
+   },
+   "name": {
+    "h": "8557a50274",
+    "ja": "音声通話だけつながらない (VoNR)"
+   },
+   "what": {
+    "h": "0bba2a8b8d",
+    "ja": "VoNR・EPS Fallback の音声接続障害を IMS 接続障害として再現します。12番と同じデータであり、音声の分岐を主張しません。"
+   },
+   "setup.target": {
+    "h": "86247e0cb1",
+    "ja": "12番と同じです。"
+   },
+   "setup.phases.0.at": {
+    "h": "83c03bc47d",
+    "ja": "0~8分"
+   }
+  },
+  "21": {
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "6c6ba4ecad",
+    "ja": "徐々に上がります"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.what": {
+    "h": "4ca0869a6a",
+    "ja": "徐々に下がります"
+   },
+   "setup.params.2.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.2.value": {
+    "h": "1dc68a2974",
+    "ja": "11分、終了後に判定が確定するまで約7分"
+   },
+   "setup.params.0.value": {
+    "h": "85b4f4b8c9",
+    "ja": "強度1.0で85%"
+   },
+   "name": {
+    "h": "0b126a86e9",
+    "ja": "動画サーバ接続不可"
+   },
+   "what": {
+    "h": "1a509cad04",
+    "ja": "動画 CDN サイトの一つにつながりません — 接続要求(SYN)にサーバーが応答せず、端末が要求を繰り返します。そのアプリのダウンロードはほぼ0です。他のアプリと網は正常で、地域の問題ではありません。"
+   },
+   "setup.target": {
+    "h": "b40706632b",
+    "ja": "セルの多い PGW の中から注入ごとに順番に1台を選び、その配下の動画アプリに掛けます。"
+   },
+   "setup.phases.1.at": {
+    "h": "d2d00bdf27",
+    "ja": "3~12分"
+   },
+   "setup.phases.2.at": {
+    "h": "ead7a42a39",
+    "ja": "12~15分"
+   },
+   "setup.params.0.name": {
+    "h": "c62786224b",
+    "ja": "影響比率"
+   },
+   "setup.params.1.name": {
+    "h": "548fe00581",
+    "ja": "再試行"
+   },
+   "setup.params.1.value": {
+    "h": "b673f97a19",
+    "ja": "つながらなかったセッションごとに1~(1+3×強度)個追加で開きます"
+   }
+  },
+  "22": {
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "6c6ba4ecad",
+    "ja": "徐々に上がります"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.what": {
+    "h": "4ca0869a6a",
+    "ja": "徐々に下がります"
+   },
+   "setup.params.4.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.phases.1.at": {
+    "h": "b716803dbf",
+    "ja": "3~8分"
+   },
+   "setup.phases.2.at": {
+    "h": "e3fa6f8c0a",
+    "ja": "8~11分"
+   },
+   "name": {
+    "h": "52af1dc93a",
+    "ja": "決済アプリ遅延"
+   },
+   "what": {
+    "h": "c70cece87a",
+    "ja": "決済クラスのドメインのDNS問い合わせのうち85%が影響を受けます。そのうち強度×15%は失敗し、残りは応答が0.3~2.8秒遅れます。他のドメインはそのままです。"
+   },
+   "setup.target": {
+    "h": "b2660fd325",
+    "ja": "自動選択では全国の決済クラスのドメインに掛けます。SGW-nを指定すると当該範囲に絞ります。"
+   },
+   "setup.params.0.name": {
+    "h": "c62786224b",
+    "ja": "影響比率"
+   },
+   "setup.params.0.value": {
+    "h": "e6f5a66e99",
+    "ja": "決済ドメインのDNS問い合わせの強度1.0で85%"
+   },
+   "setup.params.1.name": {
+    "h": "8c4fd9632a",
+    "ja": "DNS応答遅延"
+   },
+   "setup.params.1.value": {
+    "h": "f368382b9a",
+    "ja": "影響を受けた問い合わせのうち失敗しない残りに0.3~2.8秒"
+   },
+   "setup.params.2.name": {
+    "h": "37f0cdce9d",
+    "ja": "DNS失敗比率"
+   },
+   "setup.params.2.value": {
+    "h": "d586fe774b",
+    "ja": "影響を受けた問い合わせ(85%)のうち強度×15%(全体の15%ではない)"
+   },
+   "setup.params.3.name": {
+    "h": "d28dba2a8e",
+    "ja": "決済アプリの負荷"
+   },
+   "setup.params.3.value": {
+    "h": "6d5ee0e7e7",
+    "ja": "6倍"
+   },
+   "setup.params.4.value": {
+    "h": "03913c7267",
+    "ja": "11分、終了後に判定が確定するまで約6分"
+   }
+  },
+  "23": {
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "name": {
+    "h": "40ec1ed5dc",
+    "ja": "イベント会場の特定アプリ不通"
+   },
+   "what": {
+    "h": "8d4457f3e8",
+    "ja": "大型イベントで会場のセルに人が集まり(他のセルから30%以上を連れてきます)、皆が同じゲームを起動します。会場のセルに当該ゲームのトラフィックが集中して当該ゲームのダウンロードが途切れ、途切れなかった人も当該ゲームだけ遅くなります。他のアプリ・接続手順・アップリンクは正常です。"
+   },
+   "setup.target": {
+    "h": "2209bc7ef1",
+    "ja": "最寄り駅から歩いて3セル以上離れた場所の基地局(eNB)5~6か所を注入ごとに選び、イベント会場とします。駅のセルを含むeNBは除き、会場近くのセル1~3個を近隣セルとして、駅から会場まで歩く道のセルを動線として一緒に増やします。"
+   },
+   "setup.phases.0.what": {
+    "h": "ae994f2e65",
+    "ja": "強度0.5"
+   },
+   "setup.phases.1.at": {
+    "h": "d28597870f",
+    "ja": "3~23分"
+   },
+   "setup.phases.1.what": {
+    "h": "c9077d5004",
+    "ja": "強度1"
+   },
+   "setup.phases.2.at": {
+    "h": "03d235a602",
+    "ja": "23~25分"
+   },
+   "setup.phases.2.what": {
+    "h": "fd0be3ad37",
+    "ja": "強度0.4(散らばる)"
+   },
+   "setup.params.0.name": {
+    "h": "262459898b",
+    "ja": "会場・近隣セルに加える人"
+   },
+   "setup.params.0.value": {
+    "h": "da7c32861e",
+    "ja": "注入直前1分の人数の30%×強度(他のセルから連れてきます・全国の人数は変わりません)"
+   },
+   "setup.params.1.name": {
+    "h": "75ea3b2b0c",
+    "ja": "動線セルに加える人"
+   },
+   "setup.params.1.value": {
+    "h": "ba54d46cc8",
+    "ja": "駅から会場まで歩く道のセルに5~10%(強度0→1)"
+   },
+   "setup.params.2.name": {
+    "h": "8c13e2e1a1",
+    "ja": "ダウンロードが途切れる人"
+   },
+   "setup.params.2.value": {
+    "h": "2ccb1f1d50",
+    "ja": "当該ゲームを使う人の50%×強度(IMSIで固定、注入中ずっと同じ人)。当該ゲームのセッションのダウンロードが0になり、再起動したセッションは受信します"
+   },
+   "setup.params.3.name": {
+    "h": "aad6222d2d",
+    "ja": "途切れなかった人"
+   },
+   "setup.params.3.value": {
+    "h": "7f1cbeb766",
+    "ja": "当該ゲームのダウンロード時間が1+2×強度倍(その分遅くなります)"
+   },
+   "setup.params.4.name": {
+    "h": "59c36f54e4",
+    "ja": "当該ゲームの割合"
+   },
+   "setup.params.4.value": {
+    "h": "5524f09472",
+    "ja": "増えた人の割合だけ当該ゲームを起動します"
+   },
+   "setup.params.5.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.5.value": {
+    "h": "32c20205a3",
+    "ja": "25分、終了後に判定確定まで約7分"
+   }
+  },
+  "24": {
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.params.2.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.phases.0.at": {
+    "h": "9a813fe034",
+    "ja": "0~5分"
+   },
+   "name": {
+    "h": "749067cbf0",
+    "ja": "同じ地域・同じ時間帯の混雑"
+   },
+   "what": {
+    "h": "7349d39b76",
+    "ja": "基地局を増やした後に負荷が移っていく様子を再現します。最初の20分はA eNBに呼が集中した混雑障害で、B開通後に解消します。ユーザー決定(11-06)によりD1・L1まで評価します。L2と新基地局の安定化の表現は後で決めます。"
+   },
+   "setup.target": {
+    "h": "dc0fce098a",
+    "ja": "設定ファイルが定めるeNBペアを使います。消灯eNBは時刻に応じて順に選びます。"
+   },
+   "setup.phases.0.what": {
+    "h": "fdafc72afd",
+    "ja": "A eNBに呼が集中して混雑がピークに達します"
+   },
+   "setup.phases.1.at": {
+    "h": "b55012e11e",
+    "ja": "5~20分"
+   },
+   "setup.phases.2.at": {
+    "h": "87473d3bd3",
+    "ja": "20~25分"
+   },
+   "setup.phases.2.what": {
+    "h": "9511f15561",
+    "ja": "消灯eNB(B)を点けて負荷を分けます。Aは5分かけて回復します"
+   },
+   "setup.phases.3.at": {
+    "h": "cffce4e0ab",
+    "ja": "25~30分"
+   },
+   "setup.phases.3.what": {
+    "h": "a310887967",
+    "ja": "分析区間を置き、最後にBを消します"
+   },
+   "setup.params.0.name": {
+    "h": "512b075b48",
+    "ja": "開通後の負荷分担"
+   },
+   "setup.params.1.name": {
+    "h": "29510684c0",
+    "ja": "Aの品質回復"
+   },
+   "setup.params.1.value": {
+    "h": "9d60086a43",
+    "ja": "5分かけて徐々に"
+   },
+   "setup.params.2.value": {
+    "h": "7645dc00bd",
+    "ja": "30分、終了後に判定確定まで約7分"
+   },
+   "setup.params.3.name": {
+    "h": "19896d2dec",
+    "ja": "混雑ピークまで"
+   },
+   "setup.params.3.value": {
+    "h": "76726b428d",
+    "ja": "5分"
+   }
+  },
+  "25": {
+   "setup.phases.0.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.params.0.name": {
+    "h": "689e62ecd0",
+    "ja": "影響を受ける呼の比率"
+   },
+   "setup.params.0.value": {
+    "h": "ac1fa0e6b2",
+    "ja": "強度1.0で50%"
+   },
+   "setup.params.2.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.2.value": {
+    "h": "ca527db53e",
+    "ja": "8分、終了後に判定確定まで約7分"
+   },
+   "setup.params.1.name": {
+    "h": "26dceb71ff",
+    "ja": "対象セルの呼の充填"
+   },
+   "setup.params.1.value": {
+    "h": "7c61b9a967",
+    "ja": "セルあたり毎分8呼まで補充します"
+   },
+   "setup.phases.0.at": {
+    "h": "83c03bc47d",
+    "ja": "0~8分"
+   },
+   "name": {
+    "h": "35111f89d3",
+    "ja": "設定変更後に通話の切断が階段状に増加 (SON)"
+   },
+   "what": {
+    "h": "70ef4fa67f",
+    "ja": "通信事業者の自動最適化機能(SON)が基地局(eNB)1~2か所のハンドオーバ(隣のセルへの引き継ぎ)設定を変えた瞬間から、その基地局のすべてのセルで隣のセルへ移る通話が切れ始めます。セルごとに切れる程度は違うが、すべて同じ分に階段のように一度に悪化するのが「設定変更」の目印です。"
+   },
+   "setup.target": {
+    "h": "59a44f87c3",
+    "ja": "通話の多い基地局(eNB)を一つ自動で選びます(前の回と重ならないように)。ENB:a · ENB:a,b · ENB:a,+ で1~2か所を直接指定することもできます。選んだ基地局のすべてのセルが出発セルで、出発セルごとに最も近い他の基地局のセル2か所を移り先とします。セルごとに強さが異なります。"
+   }
+  },
+  "26": {
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "6c6ba4ecad",
+    "ja": "徐々に上がります"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.what": {
+    "h": "4ca0869a6a",
+    "ja": "徐々に下がります"
+   },
+   "setup.params.1.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.1.value": {
+    "h": "1dc68a2974",
+    "ja": "11分、終了後に判定が確定するまで約7分"
+   },
+   "setup.phases.1.at": {
+    "h": "b716803dbf",
+    "ja": "3~8分"
+   },
+   "setup.phases.2.at": {
+    "h": "e3fa6f8c0a",
+    "ja": "8~11分"
+   },
+   "name": {
+    "h": "0e710a85e7",
+    "ja": "SW更新した機種だけ接続失敗"
+   },
+   "what": {
+    "h": "0c70528d2d",
+    "ja": "特定端末のSW更新後に登録が失敗する障害を機種障害として再現します。8番と同じデータであり、SWバージョンのフィールドはXDRにありません。"
+   },
+   "setup.target": {
+    "h": "bc230f6ebc",
+    "ja": "8番と同じ機種障害だが、装置(SGW)の条件なしにその機種の呼全体にかけます。機種は呼が多い3~7位の機種から順に選びます。"
+   },
+   "setup.params.0.name": {
+    "h": "6cefc90913",
+    "ja": "対象機種の失敗比率"
+   },
+   "setup.params.0.value": {
+    "h": "f165ec75e9",
+    "ja": "強度1.0で70%"
+   }
+  },
+  "27": {
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "name": {
+    "h": "30ed0a2e33",
+    "ja": "地震発生"
+   },
+   "what": {
+    "h": "c6518c218a",
+    "ja": "地震が起きると震源周辺で安否確認の通話が一度に集中し(通話の殺到)、数分後に震度に応じて近くの基地局が停止することがあります。システムは地震情報(CM_QUAKE_EVENT)で地震の発生を先に把握し、被害地域の通話の殺到・基地局の停止・緊急接続の増加をまとめて、結論を「地震」とします。"
+   },
+   "setup.target": {
+    "h": "6fbc88b5ab",
+    "ja": "東京駅から100km以内の実際の震源域4か所(A 千葉県東方沖 · B 千葉県北西部 · C 茨城県南部 · D 神奈川・埼玉西部)のうち1か所で地震1件(震央・深さ・規模)を決めます。自動の場合は障害番号で震源域を選び、QUAKE:<震源域 A~D>[,<規模>] または QUAKE:<緯度>,<経度>[,<規模>[,<深さ>]] で直接指定することもできます(セル対象を指定するとそのセルに最も近い震源域)。セルごとに震源距離から震度を計算し、震度3以上のセルのうち震度の高いセル25個(WIDE: 接頭辞なら80個)に通話が集中し、震度5弱(4.5)以上のeNBごとに揺れに比例した確率でeNB単位で停止させます(上限なし · 規模が大きいほど停止も増え、候補がなければ0か所)。地震情報はCM_QUAKE_EVENTに1行残ります。通話が殺到する地域は、殺到セルに停止したeNBのセルを加えたものです。"
+   },
+   "setup.phases.0.what": {
+    "h": "e5921a3ab8",
+    "ja": "通話の殺到のみ"
+   },
+   "setup.phases.1.at": {
+    "h": "b716803dbf",
+    "ja": "3~8分"
+   },
+   "setup.phases.1.what": {
+    "h": "c0e399ac02",
+    "ja": "通話の殺到に基地局停止が重なります(停止eNBがある場合)"
+   },
+   "setup.phases.2.at": {
+    "h": "33b87b3d37",
+    "ja": "8~18分"
+   },
+   "setup.phases.2.what": {
+    "h": "6d3ad86f4c",
+    "ja": "停止eNBがeNBごとに個別に復旧します(8~18分のいずれか · 殺到は13分に終わる)"
+   },
+   "setup.phases.3.at": {
+    "h": "d8559b7bd4",
+    "ja": "18分以降"
+   },
+   "setup.phases.3.what": {
+    "h": "9c73dd31cb",
+    "ja": "すべての基地局が正常に戻ります"
+   },
+   "setup.params.0.name": {
+    "h": "e0e4289822",
+    "ja": "震源域"
+   },
+   "setup.params.0.value": {
+    "h": "06ed37f2c6",
+    "ja": "A 千葉県東方沖(深さ44km) · B 千葉県北西部(64km) · C 茨城県南部(65km) · D 神奈川・埼玉西部(83km) — 東京駅から100km以内のM4.5以上の実際の震源599件をまとめた代表位置"
+   },
+   "setup.params.1.name": {
+    "h": "804677a799",
+    "ja": "規模"
+   },
+   "setup.params.1.value": {
+    "h": "0254b0d7be",
+    "ja": "4.5~6.2の無作為 — その震源で殺到セルが25個(80個)立つ規模より小さくは選びません"
+   },
+   "setup.params.2.name": {
+    "h": "c45e276e9e",
+    "ja": "震央・深さのばらつき"
+   },
+   "setup.params.2.value": {
+    "h": "ac71d54ffe",
+    "ja": "震源域の代表位置から±0.1度 · 深さ±10km"
+   },
+   "setup.params.3.name": {
+    "h": "0c93e58bc9",
+    "ja": "セル震度"
+   },
+   "setup.params.3.value": {
+    "h": "c47511da52",
+    "ja": "減衰 司・翠川(1999) + 換算 翠川ほか(1999) I = 2.68 + 1.72·log(PGV × 1.41 × 地盤増幅率)"
+   },
+   "setup.params.4.name": {
+    "h": "c40830d545",
+    "ja": "地盤増幅率"
+   },
+   "setup.params.4.value": {
+    "h": "1afb462369",
+    "ja": "eNB別の地盤増幅率の表(J-SHIS ARV · `enb_arv.csv` · eNB 5,208か所 · 0.59~2.96、中央値1.45 · 地盤が軟らかいほど強く揺れる)を使います。値が0の5か所と表にないeNBは1.0。表がない環境では全て1.0(距離のみ)"
+   },
+   "setup.params.5.name": {
+    "h": "3c84e072d9",
+    "ja": "殺到地域の大きさ"
+   },
+   "setup.params.5.value": {
+    "h": "611834e990",
+    "ja": "震度3以上のセルのうち震度の高いセル25個(WIDE: 80個) + 停止したeNBのセル"
+   },
+   "setup.params.6.name": {
+    "h": "cfe126fa6c",
+    "ja": "セル停止"
+   },
+   "setup.params.6.value": {
+    "h": "0d810d3e84",
+    "ja": "震度5弱(4.5)以上のeNBごとに確率 min(1, 30% × 10^((I−4.5)/1.72))でeNB単位で停止させます(IはそのeNBのセルのうち最も高い震度 · 4.5 → 30%、4.7 → 約39%、5.4以上 → 100%)。上限はありません。同じ障害番号なら同じeNBです"
+   },
+   "setup.params.7.name": {
+    "h": "d13c241397",
+    "ja": "殺到のピーク"
+   },
+   "setup.params.7.value": {
+    "h": "5b299360bb",
+    "ja": "平常の40倍"
+   },
+   "setup.params.8.name": {
+    "h": "70a3286d0f",
+    "ja": "殺到の立ち上がり"
+   },
+   "setup.params.8.value": {
+    "h": "2eccda828e",
+    "ja": "2分"
+   },
+   "setup.params.9.name": {
+    "h": "3a8fc7b191",
+    "ja": "殺到する呼の構成"
+   },
+   "setup.params.9.value": {
+    "h": "7963b1518d",
+    "ja": "音声60・データ40、発信5:着信2"
+   },
+   "setup.params.10.name": {
+    "h": "d0d41325c0",
+    "ja": "Emergency(緊急)接続の比率"
+   },
+   "setup.params.10.value": {
+    "h": "94868eaf01",
+    "ja": "殺到した発信呼の2%"
+   },
+   "setup.params.11.name": {
+    "h": "ab292a6c1a",
+    "ja": "隣接セルへの再接続"
+   },
+   "setup.params.11.value": {
+    "h": "e3ca7619e1",
+    "ja": "5~30秒"
+   },
+   "setup.params.12.name": {
+    "h": "42981d9dd4",
+    "ja": "局面の時刻"
+   },
+   "setup.params.12.value": {
+    "h": "7e401877d2",
+    "ja": "0·3·13分 · eNB別の復旧 8~18分 · 18分に正常化"
+   }
+  },
+  "28": {
+   "name": {
+    "h": "8069e571b0",
+    "ja": "DNS接続失敗"
+   },
+   "what": {
+    "h": "7a25466a39",
+    "ja": "全国の DNS 問い合わせが3分悪化し3分回復するのを繰り返します。悪化の3分間は問い合わせの70%が失敗します。原因を当てるかとともに、点いたり消えたりする同じ障害を1~2件の障害にまとめるかが検証対象です。② 決済・ストリーミング以外の1サービスのドメインだけが「存在しないアドレス」(NXDOMAIN)ですぐに失敗する分岐もあります。"
+   },
+   "setup.target": {
+    "h": "88697aaae6",
+    "ja": "全国の DNS 問い合わせ全体です。装置とドメインを選びません。"
+   },
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "b8be30cc00",
+    "ja": "悪化します(強度1.0)"
+   },
+   "setup.params.0.name": {
+    "h": "2c8bea3599",
+    "ja": "失敗比率"
+   },
+   "setup.params.0.value": {
+    "h": "ace4843029",
+    "ja": "悪化区間の DNS 問い合わせの70%"
+   },
+   "setup.params.1.name": {
+    "h": "fe38e6bcc1",
+    "ja": "失敗の形"
+   },
+   "setup.params.1.value": {
+    "h": "20d4ec9895",
+    "ja": "サーバーエラー(ReplyCode 2) 55% · 無応答(ReplyCode 900) 45%"
+   },
+   "source": {
+    "h": "ef7cfcc7e9",
+    "ja": "V3 SC-20 (新規候補 11-19)"
+   },
+   "setup.phases.1.at": {
+    "h": "bc2d17f3f8",
+    "ja": "3~6分"
+   },
+   "setup.phases.1.what": {
+    "h": "d595d7a133",
+    "ja": "回復します(強度0)"
+   },
+   "setup.phases.2.at": {
+    "h": "6b9c6562f4",
+    "ja": "6~18分"
+   },
+   "setup.phases.2.what": {
+    "h": "beb3219415",
+    "ja": "同じ周期をさらに2回繰り返します"
+   },
+   "setup.params.2.name": {
+    "h": "1cd385d7e0",
+    "ja": "周期"
+   },
+   "setup.params.2.value": {
+    "h": "9033278461",
+    "ja": "3分悪化 · 3分回復"
+   },
+   "setup.params.3.name": {
+    "h": "a5c69af11c",
+    "ja": "② 存在しないアドレス"
+   },
+   "setup.params.3.value": {
+    "h": "60ea87370a",
+    "ja": "決済・ストリーミング以外の上位アプリ1つの DNS 問い合わせすべてが ReplyCode 3 · 再試行0 (dns_nxdomain)"
+   },
+   "setup.params.4.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.4.value": {
+    "h": "e6eddf747d",
+    "ja": "18分、終了後の判定確定まで約7分"
+   }
+  },
+  "29": {
+   "name": {
+    "h": "1df2f2151c",
+    "ja": "特定サービス網の接続不可"
+   },
+   "what": {
+    "h": "71461c8fcb",
+    "ja": "上位 APN 1つだけが全国でデータ接続(PDN)を拒否されます。その APN で接続を試みた呼の75%が失敗し、同じ MME・SGW を使うほかの APN は正常です。"
+   },
+   "setup.target": {
+    "h": "2f6c5167c2",
+    "ja": "トラフィック上位 APN のうち IMS(音声) APN を除いて1つを回ごとに順番に選びます。装置は選びません(全国)。"
+   },
+   "setup.phases.0.at": {
+    "h": "c614604d4d",
+    "ja": "0分"
+   },
+   "setup.phases.0.what": {
+    "h": "3f8c65faa6",
+    "ja": "すぐに始まります"
+   },
+   "setup.phases.1.at": {
+    "h": "83c03bc47d",
+    "ja": "0~8分"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.params.0.name": {
+    "h": "4e78cefc9a",
+    "ja": "拒否の割合"
+   },
+   "setup.params.1.name": {
+    "h": "2f25a7fa4d",
+    "ja": "拒否原因"
+   },
+   "source": {
+    "h": "4db7aac9f2",
+    "ja": "V3 SC-19 (新規候補 11-19)"
+   },
+   "setup.phases.2.at": {
+    "h": "4232bda503",
+    "ja": "8分"
+   },
+   "setup.phases.2.what": {
+    "h": "901e86886c",
+    "ja": "すぐに終わります"
+   },
+   "setup.params.0.value": {
+    "h": "09646c236e",
+    "ja": "対象 APN のデータ接続試行のうち強度1.0で75%"
+   },
+   "setup.params.2.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.2.value": {
+    "h": "ca527db53e",
+    "ja": "8分、終了後に判定確定まで約7分"
+   }
+  },
+  "30": {
+   "name": {
+    "h": "7d682c4dd1",
+    "ja": "連鎖的な複合障害"
+   },
+   "what": {
+    "h": "d45efe3738",
+    "ja": "1市区町村で伝送区間が先に悪化し(0分)、2分後にその地域の DNS が失敗し、その結果 Web 要求が減ります。症状が三つあっても一次原因の伝送損失を選ぶかが検証対象です。"
+   },
+   "setup.target": {
+    "h": "36e421591e",
+    "ja": "1市区町村のセルすべてを自動で選びます。"
+   },
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "f4af828eac",
+    "ja": "伝送損失が徐々に上がります"
+   },
+   "setup.phases.1.at": {
+    "h": "402a062535",
+    "ja": "2分から"
+   },
+   "setup.phases.1.what": {
+    "h": "06de757fed",
+    "ja": "DNS 失敗が2分遅れて続きます"
+   },
+   "setup.phases.2.at": {
+    "h": "55baeb93c2",
+    "ja": "3~10分"
+   },
+   "setup.phases.2.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.3.at": {
+    "h": "9419becf81",
+    "ja": "10~13分"
+   },
+   "setup.phases.3.what": {
+    "h": "4ca0869a6a",
+    "ja": "徐々に下がります"
+   },
+   "setup.params.0.name": {
+    "h": "c8db94a50e",
+    "ja": "伝送損失"
+   },
+   "setup.params.0.value": {
+    "h": "3df467a582",
+    "ja": "対象セルのセッションの 80%×強度 — down 再送率 3%+12%×強度 · RTT 混雑 · 処理時間 1+1.9×強度倍"
+   },
+   "setup.params.1.name": {
+    "h": "5eedaca1d2",
+    "ja": "DNS 失敗"
+   },
+   "setup.params.1.value": {
+    "h": "b22bc67fe3",
+    "ja": "1次の損失から生じます — 問い合わせ・応答のパケットを失い、再問い合わせまですべて失われたクエリだけが失敗します(強度1.0のピークで約19%) · すべて無応答"
+   },
+   "source": {
+    "h": "f91695800f",
+    "ja": "V3 SC-21 (新規候補 11-19)"
+   },
+   "setup.params.2.name": {
+    "h": "897f96bfbf",
+    "ja": "DNS 開始の遅れ"
+   },
+   "setup.params.2.value": {
+    "h": "2eccda828e",
+    "ja": "2分"
+   },
+   "setup.params.3.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.3.value": {
+    "h": "d826c4c71c",
+    "ja": "13分、終了後の判定確定まで約7分"
+   }
+  },
+  "31": {
+   "name": {
+    "h": "1390beb3c8",
+    "ja": "接続切断増加"
+   },
+   "source": {
+    "h": "b0698cfab3",
+    "ja": "新規候補 11-19 (FM_ALARM CD)"
+   },
+   "what": {
+    "h": "8254d36f9f",
+    "ja": "隣り合う基地局のまとまりで、接続済みの呼の一部が無線接続の喪失(基地局が携帯電話との無線接続を失う)で切れます。接続失敗と遅延は増やさないので、疎通率はそのままで切断率だけが上がります。"
+   },
+   "setup.target": {
+    "h": "6470876c97",
+    "ja": "通話が十分に多い基地局の中から、隣り合う基地局のまとまり(10~15セル)を自動で選びます。"
+   },
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "6c6ba4ecad",
+    "ja": "徐々に上がります"
+   },
+   "setup.phases.1.at": {
+    "h": "b716803dbf",
+    "ja": "3~8分"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.at": {
+    "h": "e3fa6f8c0a",
+    "ja": "8~11分"
+   },
+   "setup.phases.2.what": {
+    "h": "4ca0869a6a",
+    "ja": "徐々に下がります"
+   },
+   "setup.params.0.name": {
+    "h": "ddbc9dd1fc",
+    "ja": "切断の割合"
+   },
+   "setup.params.0.value": {
+    "h": "7829e821f0",
+    "ja": "接続済みの呼のうち強度1.0で18% (9番 無線品質の低下の切断分と同じです)"
+   },
+   "setup.params.1.name": {
+    "h": "0202532e2e",
+    "ja": "切断原因"
+   },
+   "setup.params.1.value": {
+    "h": "80e4e7cecc",
+    "ja": "無線接続の喪失 — 基地局が解放を要求します"
+   },
+   "setup.params.2.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.2.value": {
+    "h": "1dc68a2974",
+    "ja": "11分、終了後に判定が確定するまで約7分"
+   }
+  },
+  "32": {
+   "name": {
+    "h": "1db9177a33",
+    "ja": "ケーブル断による地域不通"
+   },
+   "source": {
+    "h": "226a34b2ef",
+    "ja": "新規候補 11-19 (FM_ALARM)"
+   },
+   "what": {
+    "h": "66a3516f05",
+    "ja": "1地域(セル25個)にまたがる基地局すべての伝送路が切れ、同じ分に一斉に停止します。15分後に同じ分に一斉に戻り、復旧直後の2分間に再接続が集中します。27番の地震と違い呼の輻輳はありません。"
+   },
+   "setup.target": {
+    "h": "412b972df3",
+    "ja": "1地域のセル25個を自動で選び、そのセルがまたがる基地局のセルすべてを対象にします。"
+   },
+   "setup.phases.0.at": {
+    "h": "4a2afe9022",
+    "ja": "0~15分"
+   },
+   "setup.phases.0.what": {
+    "h": "0b796ef25b",
+    "ja": "すべての基地局が停止する — 呼がなく、開いていたセッションは地域外の近いセルに引き継がれます"
+   },
+   "setup.phases.1.at": {
+    "h": "3c0f096be9",
+    "ja": "15~17分"
+   },
+   "setup.phases.1.what": {
+    "h": "ae5bfb6197",
+    "ja": "一斉に戻り、再接続が集中します"
+   },
+   "setup.params.0.name": {
+    "h": "ae9929da83",
+    "ja": "停止する基地局"
+   },
+   "setup.params.0.value": {
+    "h": "4319cdd2f9",
+    "ja": "対象地域にまたがる eNB すべて — 同じ分に止まり同じ分に戻ります"
+   },
+   "setup.params.1.name": {
+    "h": "d76d988c12",
+    "ja": "再接続の集中"
+   },
+   "setup.params.1.value": {
+    "h": "0604f5d286",
+    "ja": "復旧2分間、対象セルの呼の割り当て1.8倍"
+   },
+   "setup.phases.2.at": {
+    "h": "317ab403d5",
+    "ja": "17分"
+   },
+   "setup.phases.2.what": {
+    "h": "b8469bf2fd",
+    "ja": "通常に戻ります"
+   },
+   "setup.params.2.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.2.value": {
+    "h": "535e080bdb",
+    "ja": "17分、終了後の判定確定まで約7分"
+   }
+  },
+  "33": {
+   "name": {
+    "h": "ac5d9c3344",
+    "ja": "特定サービスの接続拒否"
+   },
+   "source": {
+    "h": "a786aaf863",
+    "ja": "新規候補 11-19 (HTTP·TLS)"
+   },
+   "what": {
+    "h": "f84e093145",
+    "ja": "決済・ストリーミングではない1サービスのサーバーが接続を拒否します。① HTTP 要求が 401・403(一部429)ですぐに拒否されるか、② セキュア接続(TLS)が立たず端末がすぐに切ります。網・DNS・5xx・応答時間は正常です。"
+   },
+   "setup.target": {
+    "h": "9e7c068638",
+    "ja": "決済・ストリーミング以外で比重上位のアプリ4つのうち1つを回ごとに順番に選びます。全国です。"
+   },
+   "setup.phases.0.at": {
+    "h": "c614604d4d",
+    "ja": "0分"
+   },
+   "setup.phases.0.what": {
+    "h": "3f8c65faa6",
+    "ja": "すぐに始まります"
+   },
+   "setup.phases.1.at": {
+    "h": "83c03bc47d",
+    "ja": "0~8分"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.at": {
+    "h": "4232bda503",
+    "ja": "8分"
+   },
+   "setup.phases.2.what": {
+    "h": "901e86886c",
+    "ja": "すぐに終わります"
+   },
+   "setup.params.0.name": {
+    "h": "4e78cefc9a",
+    "ja": "拒否の割合"
+   },
+   "setup.params.0.value": {
+    "h": "973b762372",
+    "ja": "対象アプリの HTTP 要求のうち強度1.0で85%"
+   },
+   "setup.params.1.name": {
+    "h": "718d8005db",
+    "ja": "拒否コード"
+   },
+   "setup.params.2.name": {
+    "h": "84ad394762",
+    "ja": "② セキュア接続失敗"
+   },
+   "setup.params.2.value": {
+    "h": "071c82d8bd",
+    "ja": "対象アプリの TCP セッションの85%が TLS ハンドシェイク後に端末 RST で終わります(service_tls_fail)"
+   },
+   "setup.params.3.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.3.value": {
+    "h": "ca527db53e",
+    "ja": "8分、終了後に判定確定まで約7分"
+   }
+  },
+  "34": {
+   "name": {
+    "h": "c7cbca572a",
+    "ja": "IPv6経路のみ失敗"
+   },
+   "source": {
+    "h": "c5e3c6a52b",
+    "ja": "新規候補 11-19 (DNS·Transport)"
+   },
+   "what": {
+    "h": "1895504fe8",
+    "ja": "1つのPGWのIPv6経路だけが切れます。そのPGWを通るIPv6セッションが立たず、端末がすぐに(0.25~2秒後)IPv4でつなぎ直します。そのため利用者には切断ではなく、0.3秒~数秒遅れて開くように見えます。"
+   },
+   "setup.target": {
+    "h": "dfa10bb0ca",
+    "ja": "セルが最も多くつながる PGW 1つを自動で選びます。地図で PGW を指定することもできます。"
+   },
+   "setup.phases.0.at": {
+    "h": "c614604d4d",
+    "ja": "0分"
+   },
+   "setup.phases.0.what": {
+    "h": "3f8c65faa6",
+    "ja": "すぐに始まります"
+   },
+   "setup.phases.1.at": {
+    "h": "83c03bc47d",
+    "ja": "0~8分"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.at": {
+    "h": "4232bda503",
+    "ja": "8分"
+   },
+   "setup.phases.2.what": {
+    "h": "901e86886c",
+    "ja": "すぐに終わります"
+   },
+   "setup.params.0.name": {
+    "h": "fcf43b7a3b",
+    "ja": "IPv6 失敗"
+   },
+   "setup.params.0.value": {
+    "h": "d12aad3052",
+    "ja": "対象 PGW のセルの IPv6 セッションすべて(強度1.0)"
+   },
+   "setup.params.1.name": {
+    "h": "fe38e6bcc1",
+    "ja": "失敗の形"
+   },
+   "setup.params.1.value": {
+    "h": "91d79216eb",
+    "ja": "SYN 無応答90% · RST 10% (UDP は短く切れる)"
+   },
+   "setup.params.2.name": {
+    "h": "82e9ef42d2",
+    "ja": "IPv4 再試行"
+   },
+   "setup.params.2.value": {
+    "h": "d3f3a84e35",
+    "ja": "失敗したセッションごとに0.25~2秒後に IPv4 で1回開き直します(Happy Eyeballs · RFC 8305)"
+   },
+   "setup.params.3.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.3.value": {
+    "h": "ca527db53e",
+    "ja": "8分、終了後に判定確定まで約7分"
+   }
+  },
+  "35": {
+   "name": {
+    "h": "4e31a152fb",
+    "ja": "アプリ更新配信の集中"
+   },
+   "source": {
+    "h": "791e960f59",
+    "ja": "新規候補 11-19 (HTTP·Transport)"
+   },
+   "what": {
+    "h": "1a75e46769",
+    "ja": "人気アプリ・ゲームの更新配信日に、更新配信サービス1つへ大容量ダウンロードが全国から集中します。そのアプリのダウンロードだけ時間がかかり、他のアプリは普段どおり。地域の偏りはなく、原因サービスは1つ。"
+   },
+   "setup.target": {
+    "h": "69449b7d06",
+    "ja": "アップデート配信サービス(アプリ名に apple・microsoft・nintendo・playstation・steam・android)のうち比重上位のアプリを順番に選びます。全国です。"
+   },
+   "setup.phases.0.at": {
+    "h": "174a2afbf3",
+    "ja": "0~3分"
+   },
+   "setup.phases.0.what": {
+    "h": "6c6ba4ecad",
+    "ja": "徐々に上がります"
+   },
+   "setup.phases.1.at": {
+    "h": "b716803dbf",
+    "ja": "3~8分"
+   },
+   "setup.phases.1.what": {
+    "h": "6ece1f9c0c",
+    "ja": "ピークを維持します"
+   },
+   "setup.phases.2.at": {
+    "h": "e3fa6f8c0a",
+    "ja": "8~11分"
+   },
+   "setup.phases.2.what": {
+    "h": "4ca0869a6a",
+    "ja": "徐々に下がります"
+   },
+   "setup.params.0.name": {
+    "h": "7e8fd584c9",
+    "ja": "セッション倍率"
+   },
+   "setup.params.0.value": {
+    "h": "7a9256627d",
+    "ja": "対象アプリのセッションが強度1.0で3倍 (23番のイベント会場と同じ式)"
+   },
+   "setup.params.1.name": {
+    "h": "07a90c4ae9",
+    "ja": "ダウンロード量"
+   },
+   "setup.params.1.value": {
+    "h": "e7d3df62ab",
+    "ja": "対象アプリのセッションの down バイト・パケット・HTTP 本文サイズ10倍"
+   },
+   "setup.params.2.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.2.value": {
+    "h": "1dc68a2974",
+    "ja": "11分、終了後に判定が確定するまで約7分"
+   }
+  },
+  "36": {
+   "name": {
+    "h": "7858604437",
+    "ja": "端末同時再接続"
+   },
+   "source": {
+    "h": "1913101978",
+    "ja": "新規候補 11-19(信号輻輳 · 11-20 確定)"
+   },
+   "what": {
+    "h": "beffbb709f",
+    "ja": "設備切替1つで同じMME配下の端末が一斉に再接続します。殺到が先に来て、1分おきに接続・認証・音声(IMS)が順に崩れます。データ装置(SGW・PGW)と無線区間は正常です。"
+   },
+   "setup.target": {
+    "h": "1d05d27339",
+    "ja": "MMEを1台選びます(指定がなければセルの多いMME)。そのMME配下のセルをすべて対象にします。"
+   },
+   "setup.phases.0.at": {
+    "h": "c614604d4d",
+    "ja": "0分"
+   },
+   "setup.phases.0.what": {
+    "h": "7da74f1e2a",
+    "ja": "殺到呼が加わります(C-24)"
+   },
+   "setup.phases.1.at": {
+    "h": "45e4563dcb",
+    "ja": "+1分"
+   },
+   "setup.phases.1.what": {
+    "h": "b95ae5546b",
+    "ja": "MME過負荷で接続失敗(C-02)"
+   },
+   "setup.phases.2.at": {
+    "h": "d9089879ce",
+    "ja": "+2分"
+   },
+   "setup.phases.2.what": {
+    "h": "680717e0d2",
+    "ja": "認証タイムアウト(P-01)"
+   },
+   "setup.phases.3.at": {
+    "h": "1a5d3a9534",
+    "ja": "+3分"
+   },
+   "setup.phases.3.what": {
+    "h": "3051dc3e9d",
+    "ja": "音声(IMS)登録失敗(C-21)"
+   },
+   "setup.params.0.name": {
+    "h": "89d986ed1d",
+    "ja": "殺到曲線"
+   },
+   "setup.params.0.value": {
+    "h": "7b0faa1d81",
+    "ja": "平常の呼の最大40倍×強度まで段階の時差に合わせて徐々に上がり、ピーク後は障害の終わりまで徐々に下がります(4番の地震の値は借りません)"
+   },
+   "setup.params.1.name": {
+    "h": "c1566aaa47",
+    "ja": "推奨注入長"
+   },
+   "setup.params.1.value": {
+    "h": "e22b9c32cb",
+    "ja": "20分、段階の時間差3分を含めて約23分"
+   }
+  }
+ }
+}
