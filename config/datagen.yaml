@@ -37,7 +37,7 @@ paths:
 # 중간에 바뀌면 같은 분 Parquet 에 한국·일본 IMSI 가 섞여 그 분이 **어느
 # 쪽으로도 집계되지 않는다.** gen-ui 콤보박스도 "재시작 후 반영"으로 적는다.
 #
-# 배경·전수 조사: `graphio-probe-rca/docs/jp/지역축-KR-JP.md`
+# 배경·전수 조사: `graphio-probe-rca/docs/03-설계-규격/지역축-KR-JP.md`
 locale: jp
 
 # ── PLMN · IMSI — **적지 않는다. `locale` 에서 유도된다** (2026-10-30 사용자 결정)
