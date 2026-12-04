@@ -20,7 +20,7 @@ IMSI 는 `450…` 이고 지도는 한국 번들이다. **에러가 나지 않�
 걸린다 — *"한 곳을 빠뜨리면 에러 없이 gen 과 corr 이 다른 창고를 본다."*
 
 배경과 전수 조사는
-`graphio-probe-rca/docs/jp/지역축-KR-JP.md` 다.
+`graphio-probe-rca/docs/03-설계-규격/지역축-KR-JP.md` 다.
 
 ## 규칙 셋
 
