@@ -204,6 +204,11 @@ const meshCode = (lon, lat) => {
 };
 const layerOf = name => LAYER_C[name] || (LAYER_C[name] = fetch(`/api/map/layer/${name}`).then(r => r.json()).then(j => j.items || [])
   .catch(() => { delete LAYER_C[name]; return []; }));
+// 랜드마크 목록 — 이 파일 옆 `landmarks.json`(사용자 12-06 「스카이트리 같은 랜드마크는 좀 더 실제 건물처럼」). 코드 상수가 아니라
+// 자료다 — 탑을 늘리려면 그 파일에 행만 더한다. 못 받으면 빈 목록(랜드마크만 빠지고 건물은 전과 같다)이고 다음에 다시 받는다
+let LMK = null;
+const landmarks = () => LMK || (LMK = fetch(new URL('landmarks.json', import.meta.url)).then(r => r.ok ? r.json() : null)
+  .then(j => (j && Array.isArray(j.items) ? j.items : [])).catch(() => { LMK = null; return []; }));
 
 export function isOpen() { return !!CUR; }
 export function close() { if (CUR) CUR.close(); }
@@ -573,34 +578,88 @@ export async function open(opt) {
   const rest = async () => { const t = performance.now(); if (t - tS < BLDG_SLICE_MS) return true; maxS = Math.max(maxS, t - tS); await new Promise(r => setTimeout(r, 0)); tS = performance.now(); return alive; };
   const inBox = (x, z) => Math.abs(x) <= bHalf && Math.abs(z) <= bHalf;
 
-  // ① 높은 건물·역 띠
-  const buildTall = async (bl, sl) => {
+  // ③ 랜드마크 — `landmarks.json` 의 탑을 높이별 단면(정다각형 ↔ 원)을 이어 세운다(`loft`). 외부 모델 없이 기본 도형만이다.
+  //    그 둘레 `hide_r`(m) 안의 높은 건물 행은 세우지도 이름표를 달지도 않는다 — OSM 은 스카이트리를 바닥 모양 하나로 634m 까지 세운
+  //    막대로, 도쿄타워를 이름 없는 층별 고리로 갖고 있어(이름은 「特別展望台」뿐) 겹쳐 서면 랜드마크가 묻힌다. 낮은 건물 칸은 그대로 둔다
+  //    랜드마크 불투명도(둘레 건물보다 진하게)·단면 꼭짓점 수(변 수의 배수로 올림). 화면 꾸밈 값이다(판정과 무관)
+  const LM_OP = .92, LM_N = 36;
+  const lmCol = (lm, key) => new THREE.Color(((lm.colors || {})[light ? 'light' : 'dark'] || {})[key] || (light ? '#9aa2b0' : '#6b7f9f'));
+  // 한 부분 — 단면 = [높이 m, 외접 반지름 m, round(0 = `sides` 각 정다각형 · 1 = 원), 색 이름, 중심 어긋남 x, z(m)].
+  //   색은 그 단면 **아래** 구간에 칠한다. 높이가 같은 두 단면은 수평 띠(전망대 처마)가 된다. 끝은 막는다 — 땅에 닿은 아래 끝만 빼고
+  const loft = (cx, cz, lm, part, pos, col) => {
+    const n = Math.max(3, part.sides || 4), rot = (part.rot || 0) * RAD, N = Math.ceil(LM_N / n) * n, [ax, az] = part.at || [0, 0];
+    const ss = (part.sections || []).filter(s => Array.isArray(s) && s.length >= 2); if (ss.length < 2) return;
+    const mid = s => [cx + ax + (s[4] || 0), cz + az + (s[5] || 0)];
+    const ring = s => {
+      const [mx, mz] = mid(s), r = s[1], rd = s[2] || 0, a = [];
+      for (let i = 0; i < N; i++) {
+        const th = rot + 2 * Math.PI * i / N, f = Math.cos(Math.PI / n) / Math.cos(((th - rot) % (2 * Math.PI / n)) - Math.PI / n), k = r * (f + (1 - f) * rd);
+        a.push([mx + k * Math.cos(th), mz + k * Math.sin(th)]);
+      }
+      return a;
+    };
+    const put = (x, y, z, c, k) => { pos.push(x, y, z); tcol.copy(c).multiplyScalar(k); col.push(tcol.r, tcol.g, tcol.b); };
+    const rs = ss.map(ring);
+    for (let j = 1; j < ss.length; j++) {
+      const p = rs[j - 1], q = rs[j], y0 = ss[j - 1][0], y1 = ss[j][0], c = lmCol(lm, ss[j][3] || 'body'); if (y1 < y0) continue;
+      for (let i = 0; i < N; i++) {
+        const i2 = (i + 1) % N, th = rot + 2 * Math.PI * (i + .5) / N;
+        const k = y1 === y0 ? 1.1 : .6 + .32 * Math.max(0, Math.cos(th) * Lx + Math.sin(th) * Lz);   // 벽 어둡기는 `prism` 과 같은 빛 방향
+        put(p[i][0], y0, p[i][1], c, k); put(p[i2][0], y0, p[i2][1], c, k); put(q[i2][0], y1, q[i2][1], c, k);
+        put(p[i][0], y0, p[i][1], c, k); put(q[i2][0], y1, q[i2][1], c, k); put(q[i][0], y1, q[i][1], c, k);
+      }
+    }
+    const cap = (j, k) => {
+      const s = ss[j], r = rs[j], c = lmCol(lm, s[3] || 'body'), [mx, mz] = mid(s); if (!(s[1] > 0)) return;
+      for (let i = 0; i < N; i++) { const i2 = (i + 1) % N; put(mx, s[0], mz, c, k); put(r[i][0], s[0], r[i][1], c, k); put(r[i2][0], s[0], r[i2][1], c, k); }
+    };
+    if (ss[0][0] > 0) cap(0, .5);
+    cap(ss.length - 1, 1.22);
+  };
+  const buildLandmarks = lms => {
+    const pos = [], col = [];
+    for (const lm of lms) for (const part of lm.parts) loft(lm.xz[0], lm.xz[1], lm, part || {}, pos, col);
+    wrap.dataset.lmk = `${lms.length}/${pos.length / 3}`;   // 잰 값(화면에 안 보임) — 랜드마크 수/꼭짓점
+    if (pos.length) keep({ dispose: (m => () => dropMesh(m))(meshOfArr(pos, col, LM_OP)) });
+  };
+
+  // ① 높은 건물·역 띠 (+ ③ 랜드마크)
+  const buildTall = async (bl, sl, lmRaw) => {
     const tB = performance.now(); let nB = 0; tS = tB;
     const pos = [], col = [];
+    const lms = lmRaw.filter(l => l && isFinite(l.lon) && isFinite(l.lat) && Array.isArray(l.parts))
+      .map(l => ({ ...l, xz: P(l.lon, l.lat) })).filter(l => inBox(...l.xz));
+    const cen = r => { let sx = 0, sz = 0; for (const [lon, lat] of r) { const [x, z] = P(lon, lat); sx += x; sz += z; } return [sx / r.length, sz / r.length]; };
+    const hidden = b => { if (!lms.length) return false; const [x, z] = cen(b.rings[0]); return lms.some(l => Math.hypot(x - l.xz[0], z - l.xz[1]) <= (l.hide_r || 0)); };
     const ringOf = r => { const a = r.map(([lon, lat]) => P(lon, lat)); if (a.length > 1 && a[0][0] === a[a.length - 1][0] && a[0][1] === a[a.length - 1][1]) a.pop(); return a; };
     const add = (rings, h0, h1, base) => {
       const rs = rings.map(ringOf).filter(r => r.length >= 3); if (!rs.length || h1 <= h0 || !inBox(...rs[0][0])) return;
       nB++; prism(rs, h0, h1, base, pos, col);
     };
-    for (const b of bl) { if (b && b.rings && b.rings.length) add(b.rings, b.min_h || 0, b.h || 0, cB); if (!await rest()) return; }
+    for (const b of bl) { if (b && b.rings && b.rings.length && !hidden(b)) add(b.rings, b.min_h || 0, b.h || 0, cB); if (!await rest()) return; }
     for (const b of sl) { if (b && b.kind === 'band' && b.ring) add([b.ring], 0, STN_H, cS); if (!await rest()) return; }
     maxS = Math.max(maxS, performance.now() - tS);
     wrap.dataset.bld = `${nB}/${pos.length / 3}/${Math.round(performance.now() - tB)}/${Math.round(maxS)}`;   // 잰 값(화면에 안 보임) — 수/꼭짓점/전체 ms/가장 길게 막은 ms
     if (pos.length) keep({ dispose: (m => () => dropMesh(m))(meshOfArr(pos, col, bOp)) });
-    // 이름표 — 이름 있는 높은 건물만, 역·지명보다 뒤 순위(겹치면 숨김). 한 화면에 BLDG_LB_N 개까지
+    // 목록 모양이 틀려도 랜드마크만 빠지고 건물·이름표는 선다. 콘솔 글은 화면 문구가 아니라 번역 대상이 아니다(한글을 두지 않는다)
+    try { buildLandmarks(lms); } catch (e) { console.warn('[replay3d] landmarks skipped', e); }
+    // 이름표 — 랜드마크 먼저(감춘 건물 대신 제 이름), 다음은 이름 있는 높은 건물만. 역·지명보다 뒤 순위(겹치면 숨김). 한 화면에 BLDG_LB_N 개까지
     const seen = new Set();
-    for (const b of [...bl].sort((p, q) => (q.h || 0) - (p.h || 0))) {
-      const t = (opt.lang === 'ja' ? b.ja || b.name : b.ko || b.name) || ''; if (!t || (b.h || 0) < BLDG_LB_H || seen.has(t)) continue;
-      const r = b.rings[0]; let sx = 0, sz = 0; for (const [lon, lat] of r) { const [x, z] = P(lon, lat); sx += x; sz += z; }
-      const x = sx / r.length, z = sz / r.length; if (!inBox(x, z)) continue;
+    const label = (t, x, z, hy) => {
       seen.add(t);
       const el = document.createElement('div'); el.className = 'r3d-lb b'; el.textContent = t; el.style.display = 'none'; lbsBox.appendChild(el);
       el.style.opacity = '0';
-      lbs.push({ t, x, z, hy: b.h, kind: 'b', tier: 9, out: false, el, w: 0, h: 0, shown: null, a: 0, px: 0, py: 0 });
+      lbs.push({ t, x, z, hy, kind: 'b', tier: 9, out: false, el, w: 0, h: 0, shown: null, a: 0, px: 0, py: 0 });
+    };
+    for (const l of lms) { const t = (opt.lang === 'ja' ? l.ja : l.ko) || l.ja || ''; if (t && !seen.has(t)) label(t, l.xz[0], l.xz[1], l.h || 0); }
+    for (const b of [...bl].sort((p, q) => (q.h || 0) - (p.h || 0))) {
+      const t = (opt.lang === 'ja' ? b.ja || b.name : b.ko || b.name) || ''; if (!t || (b.h || 0) < BLDG_LB_H || seen.has(t) || hidden(b)) continue;
+      const [x, z] = cen(b.rings[0]); if (!inBox(x, z)) continue;
+      label(t, x, z, b.h);
     }
   };
-  const tallP = Promise.all([layerOf('building_tall'), opt.stations ? Promise.resolve(opt.stations) : layerOf('station')])
-    .then(([bl, sl]) => alive ? buildTall(bl || [], sl || []) : null).catch(() => {});
+  const tallP = Promise.all([layerOf('building_tall'), opt.stations ? Promise.resolve(opt.stations) : layerOf('station'), landmarks()])
+    .then(([bl, sl, lm]) => alive ? buildTall(bl || [], sl || [], lm || []) : null).catch(() => {});
 
   // ② 낮은 건물 칸
   const grid = { idx: null, cells: new Map(), q: [], busy: false, fetching: false, at: 0, bar: Infinity, ms: 0, n: 0, fx: 0, fz: 0, dx: 0, dz: 0 };
