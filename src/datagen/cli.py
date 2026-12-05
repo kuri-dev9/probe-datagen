@@ -629,7 +629,14 @@ def _history_request(pem: dict, gen, scs: list, now: datetime | None = None) -> 
             # **앱 장애는 앱(가입자) 단위만 복사한다**(2026-11-23 사용자 「앱 장애인데 왜 셀 단위로 복사를 해 · 셀 단위일 땐 셀로,
             # 가입자 단위일 땐 가입자별로」). 16번 F-570 은 대상 「PGW-6 · APP-3001 · 셀 464개」라 셀 464 + 인접 3,198 +
             # 칸 733 을 하루 231만 행씩 복사했는데 판정에 쓰인 것은 앱 127행이었다
-            todo.append((fid, {"fault_id": fid, "cells": [] if apps else sorted(sc.target.cell_keys),
+            # **셀 범위 시나리오는 앱이 있어도 셀도 복사한다**(2026-12-05 · 2번 F-688·F-770·F-773 `CM_HIST_COPY.CELL_CNT=0`). 2번
+            # 행사장은 대상이 「행사장 셀 + 그 게임」이다. 위 규칙으로 셀을 빼자 graphio EV-08e 가 셀의 전일 같은 시각을 못 찾아
+            # 앞 창(주입 3분 계단의 인파가 섞인 창)으로 비교했다 — R-41 이 「과거엔 괜찮았는데 오늘만」을 보는 재료(11-21
+            # 사용자 결정 · `history_offsets=(1,)`)가 빠진 것이다. 사용자 말 「셀 단위일 땐 셀로, 가입자 단위일 땐 가입자별로」
+            # 의 셀 단위가 이 경우라, 정답지의 판정 축(`scope_kind`)이 셀이면 셀도 보낸다. 서비스·전국 축(16번 등)은 그대로다
+            cell_scope = getattr(sc, "scope_kind", None) == "CELL"      # 모르면 예전 규칙(앱만)
+            todo.append((fid, {"fault_id": fid,
+                               "cells": sorted(sc.target.cell_keys) if (cell_scope or not apps) else [],
                                "start": at(sc.start_minute), "end": at(sc.start_minute + sc.duration),
                                "offsets": [int(d) for d in offsets],
                                **({"apps": apps} if apps else {})}))
