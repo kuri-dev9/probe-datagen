@@ -1137,13 +1137,14 @@ def _station_venue(cells: list[Cell], rng: random.Random,
     역은 `CM_CELL_STATION_MAP`(`STATION_CELLS`) 중 이 셀 마스터에 셀이 있는 것이다. 역 셀의 중심에서 eNB 셀
     중심까지 가까운 순으로 eNB 를 고르고 그 eNB 의 셀 전부를 건다(셀을 덜면 같은 기지국의 가입자가 갈린다).
 
-    * 매일 부하가 걸린 역(`DAILY_TOKENS`)은 피한다 — 그 역과 같은 이름의 다른 역사도, 그 셀이 든 eNB 도.
+    * 매일 부하가 걸린 역(`DAILY_TOKENS`)은 피한다 — 그 역과 같은 이름의 다른 역사도, 그 셀이 든 eNB 도, 그 셀과 같은
+      동(읍면동)에 걸치는 후보도(다 빠지면 거르지 않는다 · 12-05).
     * 활성 장애 셀은 `build` 가 후보 셀(`cells`)에서 eNB 째 덜어 넘긴다 — 여기서 따로 보지 않는다.
     * 역 표를 못 읽었으면(빈 표) None — 호출부가 예전 eNB 하나 고르기로 돌아간다.
     * ``only`` — 그 역 하나(대상 `ST:<역>` · 운영자가 골랐다). 매일 부하 역도 피하지 않는다(사람이 고른 것이다)
     * **사람이 아주 많은 곳은 되도록 피한다**(2026-11-26 사용자 답 11). 창고의 평소 메시 인원(``load`` · `_meshes`)을
       후보 eNB 셀에 셀 수 비율로 나눠 더하고, 후보 평균보다 많은 후보를 뺀다(평균 이하가 하나도 없으면 빼지 않는다).
-      평소 1,000명인 곳에 30% 를 더해도 사람이 더 몰려 보이기는 하지만 같은 인원을 옮겨 오는 몫이 커진다.
+      평소 1,000명인 곳에 사람을 더해도 사람이 더 몰려 보이기는 하지만 같은 인원을 옮겨 오는 몫이 커진다.
       창고를 못 읽으면 예전처럼 고른다
     """
     from .geo_lite import haversine_km
@@ -1183,6 +1184,15 @@ def _station_venue(cells: list[Cell], rng: random.Random,
         print(f"  ! 역 {only} — 생성 범위에 셀이 없다" if only
               else "  ! 23번 후보 역이 없다 — eNB 하나 고르기로 돌아간다", flush=True)
         return None
+    # **매일 부하와 같은 동(읍면동)도 피한다**(2026-12-05 · 2번 F-790). 역·eNB 만 피하니 행사장이 매일 저녁 부하(渋谷·新宿
+    # 18:01~20:01)와 같은 동에 서서, 그 동의 체감 칸 조각이 칸·셀 잇기로 부하 사건에 붙어 2번이 그 안에 묻혔다. 다 빠지면
+    # 거르지 않는다(붐비는 역 피하기와 같은 방식) — 새 기준값은 없다
+    daily_emd = {by_key[k].adm_emd_cd for k in daily if k in by_key and by_key[k].adm_emd_cd}
+    if daily_emd and len(cand) > 1:
+        apart = {k: v for k, v in cand.items() if not ({c.adm_emd_cd for e in v[1] for c in per[e]} & daily_emd)}
+        if apart and len(apart) < len(cand):
+            print(f"  · 23번 매일 부하 동 피함 — 후보 {len(cand)}개 중 {len(cand) - len(apart)}개 뺌", flush=True)
+            cand = apart
     meshes = _meshes(cells, fault, load) if (load is not None and fault is not None and not only) else []
     if meshes and len(cand) > 1:
         share: dict[str, float] = {}
