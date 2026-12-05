@@ -473,7 +473,19 @@ def _auto_target(kind: str, cells: list[Cell], rng: random.Random,
         mapped = [c for c in cells if c.geo_status == "MAPPED"]
         if not mapped:
             return None
-        keys = {c.cell_key for c in enb_cluster(cells, mapped[rng.randrange(len(mapped))])}
+        if kind == "nsa_nr_leg":
+            # **23번은 앵커를 트래픽 상위 대역에서 뽑는다**(2026-12-05 · F-756·F-772·F-776 세 번 미탐). graphio N-02 eNB 축은
+            # eNB 하나의 NR 호를 5분 창까지 모아 분모 20 이상이어야 판정한다(불변규칙 5 · 확대는 5분까지 · 10-30 사용자 결정).
+            # 아무 셀이나 앵커로 뽑으면 군집이 셀 1~3개짜리 한산한 eNB 들이 되어 낮에도 eNB 마다 12분에 NR 호 5~23건
+            # (5분 버킷 2~10건)이었다 — 지정해서 잡힌 F-705(eNB 135481 · 12분 164건)와 달리 탐지 대상이 아니다. 대역은
+            # 2번 행사장 `busy_cluster` 와 같은 식(상위 3% · 확정대장 G-1 「한산한 셀을 고르면 분모 20 을 못 채운다」)이고
+            # 군집 크기(`enb_cluster` 10~15셀)는 그대로다. 대역 안에서 고르게 뽑아 같은 자리만 반복하지 않는다
+            ranked = sorted(mapped, key=lambda c: -c.traffic_weight)
+            band = ranked[:len(ranked) * 3 // 100] or ranked
+            anchor = band[rng.randrange(len(band))]
+        else:
+            anchor = mapped[rng.randrange(len(mapped))]
+        keys = {c.cell_key for c in enb_cluster(cells, anchor)}
         return Target(cell_keys=keys) if keys else None
     if kind == "enb_s1_outage":
         enb = _pick_node(cells, "enb_id", rng, S.FAULT.auto_node_min_share)
