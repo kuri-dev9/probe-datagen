@@ -27,15 +27,23 @@ THREE = STATIC / "vendor" / "three"
 
 # ── `/ui3d/` — 이름을 정해 둔 파일만 ─────────────────────────────────────────
 
-FIVE = {"replay3d.js", "vendor/three/three.module.js", "vendor/three/three.core.js", "vendor/three/addons/OrbitControls.js",
+SIX = {"replay3d.js", "landmarks.json", "vendor/three/three.module.js", "vendor/three/three.core.js", "vendor/three/addons/OrbitControls.js",
         "vendor/three/LICENSE"}
 
 
-def test_ui3d_serves_exactly_the_five_named_files():
-    assert set(pages._UI3D) == FIVE                                      # 자유 카메라 부속 파일 하나만 늘었다
+def test_ui3d_serves_exactly_the_six_named_files():
+    assert set(pages._UI3D) == SIX                                       # 자유 카메라 부속 파일, 그리고 랜드마크 목록(12-06) 하나씩 늘었다
     for name in pages._UI3D:
         r = pages.ui3d(name)
         assert Path(r.path).resolve() == (STATIC / name).resolve() and Path(r.path).exists()
+
+
+def test_landmarks_json_is_served_as_json_and_lists_the_two_towers_the_script_reads():
+    import json
+    assert pages._UI3D["landmarks.json"] == "application/json"
+    d = json.loads((STATIC / "landmarks.json").read_text(encoding="utf-8"))
+    assert isinstance(d["items"], list) and len(d["items"]) >= 2
+    assert "landmarks.json" in JS and "new URL('landmarks.json', import.meta.url)" in JS            # 같은 디렉터리에서만 읽는다(외부 주소 아님)
 
 
 def test_orbit_controls_reads_only_the_local_three_module():
