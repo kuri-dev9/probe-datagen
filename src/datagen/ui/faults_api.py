@@ -10,7 +10,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from ..control import FAULT_SELECT, FLOOR_TAIL_KEY, KINDS, T_FAULT, add_fault, cancel_fault, ensure_tables, get_config, list_faults, list_scenarios
+from ..control import FAULT_SELECT, FLOOR_TAIL_KEY, KINDS, SCENARIO_SHOWN, T_FAULT, add_fault, cancel_fault, ensure_tables, get_config, list_faults, list_scenarios
 from .common import HERE, _connect, _pem_cfg, truth_codes
 
 
@@ -343,3 +343,149 @@ def api_cancel_fault(fault_id: int):
         # pending/active 가 아니면 UPDATE 0행 — 이미 끝났거나 없는 id
         raise HTTPException(404, f"취소할 수 없는 장애입니다: {fault_id}")
     return {"ok": True}
+
+
+# ── 자동 주입(2026-12-07 사용자) ────────────────────────────────────────────────
+# 시작·종료 시각 사이에 화면 시나리오 24개를 최소 1회씩 대기 주입으로 건다. 계획은 `autoplan.plan`(순수 함수),
+# 등록은 위 주입과 같은 `add_fault` 다 — gen 데몬은 pending 행을 제 시각에 스스로 시작하므로 데몬은 그대로다.
+# 자동 회차는 `INJECT_MODE='auto'`(DDL 주석의 `manual | auto`)와 메모 `[자동 <계획 id>]` 로 가린다 —
+# 「자동 주입 전체 취소」가 사람이 건 대기는 건드리지 않게.
+
+AUTO_MODE = "auto"
+
+
+class AutoPlanReq(BaseModel):
+    start_ts: str | None = None   # 없으면 지금
+    end_ts: str
+    seed: int | None = None       # 같은 값이면 같은 무작위 순서 — 미리 보기와 등록이 어긋나지 않게
+
+
+class AutoSlot(BaseModel):
+    no: int
+    kind: str
+    start_ts: str
+    duration_min: int
+
+
+class AutoRegisterReq(BaseModel):
+    plan_id: str
+    slots: list[AutoSlot]
+
+
+def _auto_items(conn) -> list[dict]:
+    """화면 순서가 있는 시나리오(`control.SCENARIO_ORDER`)마다 권장 길이·시작 시간대 — 새 값을 정하지 않는다."""
+    from ..scenarios import recommended_duration, recommended_hours
+
+    out = []
+    for r in sorted((x for x in list_scenarios(conn) if x.get("rank")), key=lambda x: x["rank"]):
+        kind = r.get("kind") or ""
+        d = recommended_duration(kind)
+        if kind not in KINDS or not d:
+            continue
+        h = recommended_hours(kind)
+        if h.get("rush"):
+            hours = [tuple(x) for x in h["rush"]]                 # 출퇴근에만 서는 장애(3번 야마노테선)
+        elif h.get("n") and not h.get("all"):
+            hours = [(int(h["from"]), int(h["to"]))]              # 정답이 나온 호 수준 이상인 시각(실측)
+        else:
+            hours = None                                         # 제약 없음·실측 없음 — 아무 때나
+        out.append({"no": r["no"], "rank": r["rank"], "name": SCENARIO_SHOWN.get(r["no"], (r.get("name"),))[0],
+                    "name_ja": (SCENARIO_SHOWN.get(r["no"]) or (None, None))[1],
+                    "kind": kind, "duration_min": int(d["recommended"]), "hours": hours,
+                    "hours_text": h.get("text"), "hours_text_ja": h.get("text_ja")})
+    return out
+
+
+def _auto_busy(conn) -> list[tuple[datetime, datetime]]:
+    """이미 걸린 대기·진행 회차의 `(시작, 끝)` — 자동 계획이 그 시각을 피한다."""
+    with conn.cursor() as cur:
+        cur.execute(f"SELECT START_TIME, DURATION_MIN FROM {T_FAULT} WHERE STATUS IN ('pending','active')")
+        return [(s, s + timedelta(minutes=int(m or 0))) for s, m in cur.fetchall() if s]
+
+
+def _auto_offset(conn) -> float:
+    from .status_api import _clock_defaults
+    return float(get_config(conn, "virtual_offset_sec", _clock_defaults()[1]) or 0)
+
+
+@router.post("/api/auto-plan/preview")
+def api_auto_preview(req: AutoPlanReq):
+    """자동 주입 계획 미리 보기 — 등록하지 않는다."""
+    from ..autoplan import plan
+
+    now = datetime.now().replace(second=0, microsecond=0) + timedelta(minutes=2)  # pending 으로 들어가게 미래로
+    try:
+        start = max(now, datetime.fromisoformat(req.start_ts)) if req.start_ts else now
+        end = datetime.fromisoformat(req.end_ts)
+    except ValueError:
+        raise HTTPException(400, "시각 형식이 틀렸습니다")
+    if end <= start:
+        raise HTTPException(400, "종료 시각이 시작 시각보다 앞입니다")
+    seed = req.seed if req.seed is not None else int(datetime.now().timestamp())
+    conn = _connect()
+    try:
+        items, busy, off = _auto_items(conn), _auto_busy(conn), _auto_offset(conn)
+    finally:
+        conn.close()
+    p = plan(items, start, end, busy=busy, offset_sec=off, seed=seed)
+    fmt = "%Y-%m-%dT%H:%M:%S"
+    return {"plan_id": f"{datetime.now():%m%d%H%M}-{seed % 1000:03d}", "seed": seed,
+            "start": start.strftime(fmt), "end": end.strftime(fmt), "offset_sec": off, "busy": len(busy),
+            "slots": [{"no": s["no"], "rank": s["rank"], "name": s["name"], "name_ja": s["name_ja"], "kind": s["kind"],
+                       "duration_min": s["duration_min"], "round": s["round"], "hours_text": s["hours_text"],
+                       "hours_text_ja": s["hours_text_ja"], "start_ts": s["start"].strftime(fmt),
+                       "end_ts": s["end"].strftime(fmt),
+                       "virtual": (s["start"] + timedelta(seconds=off)).strftime("%H:%M")} for s in p["slots"]],
+            "missing": [{"no": m["no"], "rank": m["rank"], "name": m["name"], "name_ja": m["name_ja"],
+                         "hours_text": m["hours_text"], "hours_text_ja": m["hours_text_ja"]} for m in p["missing"]]}
+
+
+@router.post("/api/auto-plan/register")
+def api_auto_register(req: AutoRegisterReq):
+    """미리 본 계획을 그대로 대기 주입으로 건다 — 대상은 자동 선택, 강도 1.0(기본), 길이는 권장값."""
+    if not re.fullmatch(r"[0-9-]{1,20}", req.plan_id):
+        raise HTTPException(400, "plan_id 형식이 틀렸습니다")
+    now = datetime.now()
+    conn = _connect()
+    try:
+        _ensure_once(conn)
+        ids = []
+        for s in req.slots:
+            start = datetime.fromisoformat(s.start_ts)
+            if s.kind not in KINDS or start <= now or s.duration_min <= 0:
+                continue        # 미리 본 뒤 시각이 지난 회차는 걸지 않는다 — 다시 계획하면 된다
+            warn, _ = _rush_warnings(conn, s.kind, start)
+            note = " ".join([f"#{s.no} [자동 {req.plan_id}]", *(f"⚠ {w}" for w in warn)])
+            ids.append(add_fault(conn, s.kind, None, start, duration_min=s.duration_min, intensity=1.0,
+                                 mode=AUTO_MODE, note=note, scenario_no=s.no))
+    finally:
+        conn.close()
+    return {"fault_ids": ids, "skipped": len(req.slots) - len(ids)}
+
+
+@router.post("/api/auto-plan/cancel")
+def api_auto_cancel():
+    """자동 주입으로 건 **시작 전** 회차를 모두 취소한다 — 진행 중인 회차와 사람이 건 대기는 그대로 둔다."""
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT FAULT_ID FROM {T_FAULT} WHERE STATUS='pending' AND INJECT_MODE=%s", [AUTO_MODE])
+            ids = [r[0] for r in cur.fetchall()]
+        done = [i for i in ids if cancel_fault(conn, i)]
+    finally:
+        conn.close()
+    return {"cancelled": done}
+
+
+@router.get("/api/auto-plan")
+def api_auto_list():
+    """걸려 있는 자동 회차(시작 전) 수 — 화면이 취소 버튼 옆에 보인다."""
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT COUNT(*), MIN(START_TIME), MAX(START_TIME) FROM {T_FAULT} "
+                        "WHERE STATUS='pending' AND INJECT_MODE=%s", [AUTO_MODE])
+            n, a, b = cur.fetchone()
+    finally:
+        conn.close()
+    return {"pending": int(n or 0), "first": a.isoformat() if a else None, "last": b.isoformat() if b else None}
