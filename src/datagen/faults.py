@@ -1528,6 +1528,16 @@ def build(fault: dict, cells: list[Cell], anchor: datetime,
                   "다른 대상으로 골랐다", flush=True)
             target = other
     if target is None:
+        # **왜 못 풀었는지를 가려 적는다**(2026-12-07 · 12번 F-838 `ENB:142627`). 전에는 후보를 NR 로 좁힌 시나리오면
+        # 이유와 상관없이 「NR 가능 eNB 셀이 없어」를 찍었다 — 그 eNB 는 NR 가능이었고 실제 이유는 **gen 셀 목록(생성
+        # 범위·섹터 상한) 밖**이었다(지도 표 `CM_CELL_GEO_MAP` 에는 있다 · 11-22 F-505 와 같은 eNB). 지정 대상만 가린다
+        enb = (raw_target or "").strip()
+        if enb.upper().startswith("ENB:"):
+            num = enb.split(":", 1)[1].strip()
+            if not any(c.enb_id == num for c in cells):
+                print(f"  ! 대상 {enb} — 그 eNB 가 gen 셀 목록(생성 범위) 밖이라 걸지 않는다 "
+                      "(지도 표에만 있는 eNB · 수동 대상은 생성 중인 셀에서 고른다)", flush=True)
+                return None
         if len(pick_all) < len(cells):
             print(f"  ! 16번 대상 {raw_target or '자동'} — NR 가능 eNB 셀이 없어 걸지 않는다", flush=True)
         return None
