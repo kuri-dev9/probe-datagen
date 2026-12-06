@@ -218,7 +218,7 @@
    },
    "ja": {
     "s": "自然災害の疑い (旧名 — 現在は地震)",
-    "l": "分類 EXTERNAL · 信頼度上限 0.65 · 災害情報は未連携 — 呼殺到・eNB 無呼・Emergency 接続増加の同時観測から推定。災害の種類は分かりません"
+    "l": "分類 EXTERNAL · 信頼度上限 0.65 · 災害情報は未連携 — 呼殺到・eNB 無通話・Emergency 接続増加の同時観測から推定。災害の種類は分かりません"
    }
   },
   "EARTHQUAKE_IMPACT": {
@@ -624,8 +624,8 @@
     "l": "한 지역에 호 폭주 + eNB 무호 + Emergency 접속 증가 → NATURAL_DISASTER_SUSPECTED"
    },
    "ja": {
-    "s": "呼殺到・無呼・Emergency 増加",
-    "l": "一地域に呼殺到 + eNB 無呼 + Emergency 接続増加 → NATURAL_DISASTER_SUSPECTED"
+    "s": "呼殺到・無通話・Emergency 増加",
+    "l": "一地域に呼殺到 + eNB 無通話 + Emergency 接続増加 → NATURAL_DISASTER_SUSPECTED"
    }
   },
   "R-18": {
