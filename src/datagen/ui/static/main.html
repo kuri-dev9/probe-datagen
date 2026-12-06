@@ -562,6 +562,28 @@
         <div id="dur-rush" hidden style="margin-top:4px"></div></div>
     </form>
     <div id="msg"></div>
+    <!-- 자동 주입(2026-12-07 사용자) — 시작·종료 사이에 화면 시나리오 24개를 최소 1회씩 대기 주입으로 건다.
+         계획은 `/api/auto-plan/preview`, 등록은 기존 대기 주입과 같은 `add_fault` 다(gen 데몬이 제 시각에 시작) -->
+    <div id="auto" style="margin-top:8px">
+      <button type="button" class="sec" onclick="autoToggle()">자동 주입</button>
+      <span class="dim" id="auto-cnt" style="font-size:12px; margin-left:6px"></span>
+      <div id="auto-box" hidden style="margin-top:6px; font-size:13px">
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+          <label style="flex-direction:row; gap:4px; align-items:center"><span>시작</span>
+            <input id="auto-s" type="text" style="width:140px" placeholder="YYYY-MM-DD HH:MM"></label>
+          <label style="flex-direction:row; gap:4px; align-items:center"><span>종료</span>
+            <input id="auto-e" type="text" style="width:140px" placeholder="YYYY-MM-DD HH:MM"></label>
+          <button type="button" onclick="autoPreview()">계획 보기</button>
+          <button type="button" id="auto-reg" onclick="autoRegister()" disabled>등록</button>
+          <button type="button" class="cancel" onclick="autoCancel()">자동 주입 전체 취소</button>
+        </div>
+        <div class="dim" style="font-size:12px; margin-top:4px">시간대가 정해진 시나리오를 먼저 그 시간대(가상 시각)에 놓고, 나머지는 무작위 순서로 빈 시각에 넣습니다 · 한 번에 하나 · 앞 회차 끝에서 20분 이상 · 대상 자동 선택 · 권장 길이</div>
+        <div id="auto-msg" style="margin-top:4px"></div>
+        <table id="auto-tab" hidden style="margin-top:4px; font-size:12px">
+          <thead><tr><th>시각</th><th>가상</th><th>시나리오</th><th>길이</th><th>시간대</th></tr></thead>
+          <tbody></tbody></table>
+      </div>
+    </div>
   </div>
   <div id="fm" hidden onclick="if(event.target===this)closeFault()"><div class="box">
     <div class="hd"><div><h3 id="fm-t"></h3><p id="fm-m"></p><p id="fm-c"></p></div>
@@ -1300,6 +1322,62 @@ function whenAt() {
 }
 
 loadKinds(); loadTargets(); poll();
+
+// ── 자동 주입(2026-12-07 사용자) ────────────────────────────────────────
+let AUTO = null;   // 마지막으로 본 계획 — 등록은 이것을 그대로 보낸다(다시 짜면 무작위 순서가 바뀐다)
+const autoTxt = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+function autoToggle() {
+  const b = $("auto-box"); b.hidden = !b.hidden;
+  if (!b.hidden && !$("auto-s").value) {
+    const now = new Date(), end = new Date(now); end.setHours(23, 0, 0, 0);
+    if (end <= now) end.setDate(end.getDate() + 1);
+    $("auto-s").value = autoTxt(now); $("auto-e").value = autoTxt(end);
+  }
+  autoCount();
+}
+async function autoCount() {
+  const j = await fetch("/api/auto-plan").then(r => r.json()).catch(() => null);
+  $("auto-cnt").textContent = j && j.pending
+    ? T("걸린 자동 회차 {n}건 ({a} ~ {b})", {n: j.pending, a: j.first.slice(5, 16).replace("T", " "), b: j.last.slice(5, 16).replace("T", " ")}) : "";
+}
+async function autoPreview() {
+  const m = $("auto-msg"), iso = v => v.trim().replace(" ", "T") + ":00";
+  m.className = ""; m.textContent = T("계획 짜는 중…"); $("auto-reg").disabled = true;
+  const r = await fetch("/api/auto-plan/preview", {method: "POST", headers: {"content-type": "application/json"},
+    body: JSON.stringify({start_ts: iso($("auto-s").value), end_ts: iso($("auto-e").value)})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { m.className = "err"; m.textContent = T("계획 실패: ") + (j.detail || r.status); return; }
+  AUTO = j;
+  const ja = LANG === "ja", tb = $("auto-tab").querySelector("tbody");
+  tb.innerHTML = j.slots.map(s => `<tr><td>${esc(s.start_ts.slice(5, 16).replace("T", " "))}</td><td>${esc(s.virtual)}</td>
+    <td>${s.rank}. ${esc(ja && s.name_ja || s.name)}${s.round > 1 ? ` <span class="dim">(${T("{n}바퀴", {n: s.round})})</span>` : ""}</td>
+    <td>${s.duration_min}${T("분")}</td><td class="dim">${esc(ja && s.hours_text_ja || s.hours_text || "")}</td></tr>`).join("");
+  $("auto-tab").hidden = !j.slots.length;
+  const miss = j.missing.map(x => `${x.rank}. ${ja && x.name_ja || x.name}`);
+  m.className = miss.length ? "warn" : "";
+  m.textContent = T("{n}회차 · 기존 대기 {b}건을 피함", {n: j.slots.length, b: j.busy})
+    + (miss.length ? " · ⚠ " + T("종료 시각 안에 못 넣음: ") + miss.join(", ") : "");
+  $("auto-reg").disabled = !j.slots.length;
+}
+async function autoRegister() {
+  if (!AUTO || !AUTO.slots.length) return;
+  const m = $("auto-msg");
+  const r = await fetch("/api/auto-plan/register", {method: "POST", headers: {"content-type": "application/json"},
+    body: JSON.stringify({plan_id: AUTO.plan_id, slots: AUTO.slots.map(s => ({no: s.no, kind: s.kind, start_ts: s.start_ts, duration_min: s.duration_min}))})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { m.className = "err"; m.textContent = T("등록 실패: ") + (j.detail || r.status); return; }
+  m.className = j.skipped ? "warn" : "";
+  m.textContent = T("등록됨 — {n}건 (계획 {id})", {n: j.fault_ids.length, id: AUTO.plan_id})
+    + (j.skipped ? " · " + T("시각이 지나 뺀 회차 {n}건", {n: j.skipped}) : "");
+  AUTO = null; $("auto-reg").disabled = true; autoCount(); poll();
+}
+async function autoCancel() {
+  if (!confirm(T("자동 주입으로 건 시작 전 회차를 모두 취소할까요? (진행 중인 회차와 직접 건 대기는 그대로)"))) return;
+  const j = await fetch("/api/auto-plan/cancel", {method: "POST"}).then(r => r.json()).catch(() => null);
+  $("auto-msg").className = ""; $("auto-msg").textContent = T("취소됨 — {n}건", {n: j ? j.cancelled.length : 0});
+  autoCount(); poll();
+}
+autoCount();
 // ── 오늘만 · 항상 실시간 (2026-10-15) ───────────────────────────────────
 // 날짜 이동과 실시간 토글을 걷어냈다. 과거를 볼 일이 없고(사람 지시), 끄면
 // 화면이 멈춘 건지 생성이 멈춘 건지 구분이 안 돼 오히려 혼란스러웠다.
