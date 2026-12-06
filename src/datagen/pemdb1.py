@@ -2287,6 +2287,9 @@ class PemdbGen:
         #: 직전 1분에 셀마다 기록을 낸 서로 다른 **원래** 가입자 수(데려온 사람 뺌) — 행사장이 「지금 있는 사람의 30%」를
         #: 세는 기준이다(`_crowd_now`)
         self._people_prev: dict[str, int] = {}
+        #: 직전 1분에 셀마다 **세션 레코드를 낸** 서로 다른 원래 가입자 수(데려온 사람 뺌) — 행사장에 「머무는」 사람 수의
+        #: 기준이다(`_crowd_now` · 2026-12-07). 위 `_people_prev` 는 그 분에 호를 낸 사람이라 훨씬 적다
+        self._present_prev: dict[str, int] = {}
         self.dist = Distributions(
             data_dir / "pemdb1" / "_distributions.json",
             random.Random(seed + 101), success_only=success_only,
@@ -2843,6 +2846,8 @@ class PemdbGen:
         live: set[str] = set()
         cfg = self.fault
         prev = self._people_prev
+        # 세션을 아직 한 분도 안 낸 상태(데몬 막 뜬 직후)면 비어 있다 — 그때는 호 낸 사람만큼(예전 방식)이다
+        present = getattr(self, "_present_prev", None) or {}
         for sc in active:
             if sc.kind not in self.CROWD_KINDS or not sc.target.cell_keys:
                 continue
@@ -2858,11 +2863,23 @@ class PemdbGen:
                 cell = self.gen.cell_by_key.get(k)
                 if cell is None or (suppress is not None and suppress(cell)):
                     continue
+                # **머무는 사람과 호를 거는 사람을 나눈다**(2026-12-07 · 2번 F-827). 전에는 「직전 1분에 호를 낸 사람」만큼만
+                # 데려와 매 분 같은 사람이 호를 걸었다. 그 셀에 실제로 있는(데이터를 쓰는) 사람은 그보다 훨씬 많아서 — F-827
+                # 대상 14셀에 호 낸 사람 168명, 그중 한 셀만 체감 활성 가입자 분당 약 220명 — 사람이 평소의 ×1.35~1.6 에
+                # 그쳤다(같은 셀 어제 같은 시각 대비 · 주입 전은 오늘·어제가 같았다). 그래서
+                # * 머무는 사람 = 직전 1분에 세션을 낸 원래 사람(`_present_prev`) × 몫 × 강도 — 이 사람들이 그 셀에 있다
+                # * 이 분 호를 거는 사람 = 지금처럼 직전 1분에 호를 낸 원래 사람 × 몫 × 강도 — 머무는 사람 중에서 돌아가며 건다
+                # 원래 사람들과 같은 꼴(호는 가끔 · 세션이 이어진다)로 있게 되어 사람 · 호 · 세션이 함께 「몫만큼」 는다.
+                # 생성량은 그대로다 — 호 수는 전과 같다. 새 값은 없다(몫 · 강도는 그대로)
                 n = math.ceil(cfg.crowd_add_share * lvl * prev.get(k, 0))
+                size = max(n, math.ceil(cfg.crowd_add_share * lvl * present.get(k, 0)))
                 mine = plan["roster"][k]
-                if len(mine) < n:
-                    mine.extend(take(n - len(mine)))
-                out.extend((sub, cell) for sub in mine[:n])
+                if len(mine) < size:
+                    mine.extend(take(size - len(mine)))
+                here = mine[:size]
+                if here and n:
+                    at = ((minute - sc.start_minute) * n) % len(here)
+                    out.extend((here[(at + i) % len(here)], cell) for i in range(min(n, len(here))))
             path = plan["path"]
             if not path:
                 continue
@@ -3649,7 +3666,8 @@ class PemdbGen:
             _scenarios.fit_minute(rec, slot_start, lo_down)
             vals = rec.values
             out.append(vals)
-            if vals[i_imsi] not in crowd_imsi:
+            # 추가 가입자는 세지 않는다 — 세션을 열지 않아 데이터를 쓰는 사람이 아니고, 데려오는 사람은 세션을 연다(12-07)
+            if vals[i_imsi] not in crowd_imsi and not is_extra:
                 people[cell.cell_key].add(vals[i_imsi])
             if is_extra:
                 self.last_extra_n += 1
@@ -4216,6 +4234,10 @@ class PemdbGen:
         got = self.sessions.minute(ts, self._calls,
                                    self._mutator(minute, active),
                                    self._plan_mutator(minute, active))
+        # 2번 행사장 「머무는 사람」 기준 — 이 분 세션을 낸 원래 사람(데려온 사람 뺌 · `_crowd_now`)
+        crowd_all = {sub.imsi for p in self._crowd.values() for v in p["roster"].values() for sub in v} if self._crowd else set()
+        self._present_prev = {k: len(v - crowd_all) if crowd_all else len(v)
+                              for k, v in self.sessions.minute_users.items()}
         # 끊긴 계열은 **목록에서 뺀다** — 빈 리스트로 두면 적재가 빈 Parquet
         # 파일을 만들고, 집계가 그 0행을 "값이 0" 으로 읽을 자리가 생긴다
         # (불변규칙 4). 파일이 없으면 그 분은 **없는 것**이고 그게 사실이다.

@@ -653,6 +653,9 @@ class SessionEngine:
         self.rng = random.Random(seed + 909)
         self.active: list[Session] = []
         self._sid_n = 0
+        #: 이번 분에 세션 레코드를 낸 사람(IMSI) — 셀 키별, 그 분 끝 셀. 2번 행사장이 「지금 그 셀에 있는 사람」을 센다
+        #: (`pemdb1._crowd_now` · 2026-12-07). 화면 체감 통계의 활성 가입자(`ACTIVE_SUBS`)와 같은 사람들이다
+        self.minute_users: dict[str, set] = {}
         #: 정지 셀 → 이웃 셀 (`j-sc-27`). `pemdb1` 이 **분마다** 넣는다 —
         #: 장애가 없는 분에는 `None` 이고 그때는 아무 일도 하지 않는다.
         self.relocate = None
@@ -817,6 +820,7 @@ class SessionEngine:
         # 리스트를 돌면 **새 세션이 두 번 나온다.**
         carried = self.active
         self.active = []
+        self.minute_users = {}
 
         # ① 새 세션 — 성공 호에서 파생된다.
         #
@@ -1365,6 +1369,8 @@ class SessionEngine:
         here, mobile = (self._route_cell(s) if 0 < i < s.span and not cut
                         else (None, False))
         moved = here if (here is not None and here is not s.cell) else None
+        # 이 분 끝에 이 세션이 있는 셀 — 옮겨 가면 새 셀이다(`minute_users`)
+        self.minute_users.setdefault((moved or s.cell).cell_key, set()).add(s.user[0])
 
         if s.span == 1:
             flag = F_SINGLE
