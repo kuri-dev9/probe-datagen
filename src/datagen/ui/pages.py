@@ -225,6 +225,8 @@ def scenarios_page():
 # 내보낸다 — `static/` 에는 화면 원문(HTML)도 있다. three.js 는 CDN 이 아니라 저장소에 둔다(현장 폐쇄망 대비)
 _UI3D = {
     "replay3d.js": "application/javascript",
+    # 랜드마크 목록(스카이트리 · 도쿄타워) — `replay3d.js` 가 같은 자리에서 읽는다(사용자 2026-12-06)
+    "landmarks.json": "application/json",
     "vendor/three/three.module.js": "application/javascript",
     "vendor/three/three.core.js": "application/javascript",
     # 자유 카메라(끌기 회전·이동·휠 확대) — 사용자 2026-11-25
