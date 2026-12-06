@@ -51,7 +51,7 @@ def _map_cells(conn) -> list[dict]:
 
 
 @router.get("/api/map")
-def api_map():
+def api_map(request: Request = None):
     """**장비 위치** — 셀과 그것을 맡는 코어.
 
     ## 가입자를 보여주지 않는다 (2026-10-27 사람 결정)
@@ -141,8 +141,9 @@ def api_map():
             "mme": len({c["mme"] for c in cells if c["mme"]}),
         },
     }
-    return Response(json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode(),
-                    media_type="application/json")
+    # 셀 목록 1.2MB — 눌러 보낸다(0.17MB · 1단계 10ms). 생성 범위가 바뀌면 달라지므로 캐시 머리말은 주지 않는다(`_static_json` 머리말)
+    body = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode()
+    return _gz(request, body) if request is not None else Response(body, media_type="application/json")
 
 
 #: 노선 색 — JR 공식 라인컬러. 화면은 `.rl-ymt` 가 같은 값을 들고 있다
@@ -272,6 +273,37 @@ def _gz(request: Request, body: bytes) -> Response:
     return Response(body, media_type="application/json")
 
 
+#: 바탕 응답의 (ETag, gzip 바이트) — 키는 원천 파일의 mtime 을 품는다. 파일이 다시 구워지면 새 키가 된다
+_PACK: dict = {}
+_PACK_MAX = 16
+
+
+def _static_json(request: Request, key: tuple, body: bytes) -> Response:
+    """**파일에서 나온 바탕 응답** — 눌러 보내고, 같은 것이면 다시 보내지 않는다(12-06 사용자 「gen 쪽 지도 왜 이리 늦게 떠?」).
+
+    실측(맥 → 서버, 캐시 끔 3회): 첫 그림 2.2~2.9초 중 네트워크가 약 75%였다. 바탕 9.5MB 를 **압축 없이**
+    받고 있었고(도로 3.1MB · 경계 1.6MB · 하천 1.3MB · 철도 1.0MB), 캐시 머리말이 없어 새로고침마다 다시 받았다.
+    gzip 6단계는 약 1/4 이다(도로 3.1→0.8MB). 압축은 키당 한 번만 한다 — 바탕은 파일이 바뀌어야 바뀐다.
+    `no-cache` + ETag 라 브라우저는 매번 묻되 같으면 304 로 끝난다 — 다시 구운 지도는 다음 새로고침에 바로 보인다
+    """
+    import gzip
+    hit = _PACK.get(key)
+    if hit is None:
+        hit = ('W/"' + hashlib.md5(body).hexdigest()[:16] + '"', gzip.compress(body, 6))
+        if len(_PACK) >= _PACK_MAX:
+            _PACK.pop(next(iter(_PACK)))
+        _PACK[key] = hit
+    etag, gz = hit
+    head = {"ETag": etag, "Cache-Control": "no-cache", "Vary": "Accept-Encoding"}
+    if request is None:                 # 함수로 직접 부른 경우(시험) — 원래 바이트
+        return Response(body, media_type="application/json", headers=head)
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=head)
+    if "gzip" in (request.headers.get("accept-encoding") or ""):
+        return Response(gz, media_type="application/json", headers={**head, "Content-Encoding": "gzip"})
+    return Response(body, media_type="application/json", headers=head)
+
+
 @router.get("/api/map/bldg/index")
 def api_map_bldg_index(request: Request):
     """낮은 건물 칸 색인 — `{mesh, min_m, min_levels, q, total, cells: {메시: [건물 수, 높은 건물 수]}}` (2026-11-25).
@@ -312,7 +344,7 @@ def api_map_bldg(request: Request, cells: str = ""):
 
 
 @router.get("/api/map/layer/{name}")
-def api_map_layer(name: str):
+def api_map_layer(name: str, request: Request = None):
     """철도·하천 — **국토수치정보를 구워 둔 로컬 파일이다.**
 
     행정경계 한 장만으로는 "지도 같지 않다"는 말을 들었다. 같은 출처가
@@ -352,7 +384,7 @@ def api_map_layer(name: str):
     # 다퉈 철도 1MB 하나에 1초가 걸렸다. 파일이 이미 JSON 배열이다
     body = b'{"items":' + _file_bytes(src) + b',"source":' \
         + json.dumps(source, ensure_ascii=False).encode() + b'}'
-    return Response(body, media_type="application/json")
+    return _static_json(request, ("layer", str(src), src.stat().st_mtime, source), body)
 
 
 #: 역 글자를 이 안의 같은 이름 글자 자리로 옮긴다(m). 셀 중심은 실제 역에서 최대 약 700m(浜松町) 떨어져 있었다
@@ -1173,7 +1205,7 @@ def api_map_all():
 
 
 @router.get("/api/map/geo")
-def api_map_geo(bbox: str = "", cover: int = 0):
+def api_map_geo(request: Request = None, bbox: str = "", cover: int = 0):
     """행정경계 GeoJSON — **로컬 파일이다. 외부 타일을 쓰지 않는다.**
 
     처음에 CARTO 타일 CDN 으로 배경을 깔았는데 셋이 걸렸다 —
@@ -1225,7 +1257,7 @@ def api_map_geo(bbox: str = "", cover: int = 0):
         if len(_GEO_BODY) >= _GEO_BODY_MAX:
             _GEO_BODY.pop(next(iter(_GEO_BODY)))
         _GEO_BODY[key] = body
-    return Response(body, media_type="application/json")
+    return _static_json(request, ("geo",) + key, body)
 
 
 #: `/api/map/geo` 응답 바이트 — 인자·파일 시각별. 화면은 bbox 하나로 부르므로 몇 개면 된다. **초기값이다**
