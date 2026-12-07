@@ -834,16 +834,19 @@ def test_grid_constants_are_initial_values():
 def test_grid_is_on_only_when_the_center_scale_is_within_the_1km_bar_and_radius_is_bar_times_five():
     assert "const close = grid.bar <= (opt.stScale && opt.stScale.t3 || 1000);" in CODE                    # 2D 와 같은 경계(ST_T3_M)
     # 11-26 — 카메라를 눕히면 가운데가 먼 곳을 봐 낮은 건물이 사라지던 것을 고쳤다: 기준은 「카메라 발밑」 축척, 칸은 발밑에서 시선 방향 앞
-    assert "const r = grid.bar * BLDG_VIEW_K, cx = grid.fx + grid.dx * r * .5, cz = grid.fz + grid.dz * r * .5;" in CODE
-    assert "cellsAround(cx, cz, r)" in CODE and ".filter(c => c.b > -750).sort((a, b) => a.d - b.d)" in CODE
-    assert ".filter(c => grid.idx.cells[c.code])" in CODE                                                   # 색인에 있는 칸만 묻는다
+    # 12-07 — 발밑 앞 원이 통째로 화면 밖이던 것을 고쳤다: 화면 아래 끝~가운데 너머 r/2 선을 반경 r 로 덮는다(b9df534)
+    assert "const r = grid.bar * BLDG_VIEW_K, ex = grid.tx + grid.dx * r * .5, ez = grid.tz + grid.dz * r * .5;" in CODE
+    assert "cellsAround(grid.nx + (ex - grid.nx) * k, grid.nz + (ez - grid.nz) * k, r)" in CODE
+    assert "grid.idx.cells[c.code] && !pick.has(c.code)" in CODE                                            # 색인에 있는 칸만 묻는다
     assert "grid.bar = SC ? SC.nice(mppF) : mppF * 100;" in CODE and "mppC = gnd(ctl.target" in CODE      # 11-26 — 막대 값은 카메라 발밑 축척(가운데 축척 mppC 는 역 이름용으로 남는다)
     assert "return out.sort((a, b) => a.d - b.d);" in CODE                                                  # 가까운 칸부터
     assert ".slice(0, BLDG_BATCH)" in CODE and "fetch(`/api/map/bldg?cells=${need.join(',')}`)" in CODE
 
 
 def test_cells_out_of_range_fade_out_then_are_dropped_and_memory_is_returned():
-    assert "for (const [k, c] of grid.cells) if (!ws.has(k)) c.leave = true; else c.leave = false;" in CODE
+    # 12-07 — 한 번 세운 칸은 시야가 돌아도 지우지 않는다(fef2153): 지우는 때는 축척이 멀 때와 보유 상한을 넘을 때뿐
+    assert "for (const [k, c] of grid.cells) c.leave = !close && !ws.has(k);" in CODE
+    assert "i < over; i++) live[i][1].leave = true;" in CODE and "BLDG_HOLD_MAX" in CODE
     assert "c.a = Math.max(0, Math.min(1, c.a + (c.leave ? -1 : 1) * dt / TAG_FADE_MS));" in CODE            # 이름표와 같은 걸음으로 나타나고 사라진다
     assert "if (c.leave && c.a <= 0) { dropCell(k, c); continue; }" in CODE
     assert "const dropMesh = m => { scene.remove(m.pre, m.paint); m.g.dispose(); m.paint.material.dispose();" in CODE   # 지오메트리·재질을 돌려준다
