@@ -74,6 +74,9 @@ const BLDG_VIEW_K = 5, BLDG_TICK_MS = 400, BLDG_BATCH = 16;
 //: 낮은 건물 칸을 한 번에 들고 있는 상한 — 화면에 보이는 땅(아래 끝 ~ 가운데 너머)을 덮는 칸 중 카메라 발밑에서 가까운 순으로 자른다.
 //  눕힌 시점은 보이는 땅이 길어 칸이 끝없이 늘 수 있다(먼 쪽은 안개가 덮는다). 전(발밑 원)에는 보통 7~9칸이었다(12-07)
 const BLDG_MAX_CELLS = 24;
+//: 낮은 건물 칸을 **들고 있는** 상한 — 한 번 세운 칸은 시야가 돌아도 지우지 않고(12-07 사용자 「블록 자체가 사라진다」), 이 수를
+//  넘을 때만 지금 화면 밖이면서 공전 중심에서 가장 먼 칸부터 지운다. 공전 원(중심 ~ 화면 아래 끝 + 반경)을 덮을 만큼. **초기값이다**
+const BLDG_HOLD_MAX = 72;
 //: 기둥 높이(m) — 나빠짐·심각. 보이게 하려는 과장이다. **초기값이다**
 const H_DEG = 1300, H_SEV = 2400;
 //: 기둥이 눈에 보이는 꼭대기(기둥 높이의 비율) — 어두운 배색은 위로 갈수록 (1−h)^1.7 로 투명해져 절반 위는 0.3 아래로 옅다(밝은 배색은 끝까지 0.2).
@@ -728,15 +731,32 @@ export async function open(opt) {
     if (close) for (let i = 0; i <= steps; i++) {
       const k = i / steps;
       for (const c of cellsAround(grid.nx + (ex - grid.nx) * k, grid.nz + (ez - grid.nz) * k, r))
-        if (grid.idx.cells[c.code] && !pick.has(c.code)) pick.set(c.code, { code: c.code, d: Math.hypot(c.x - grid.fx, c.z - grid.fz) });
+        if (grid.idx.cells[c.code] && !pick.has(c.code)) pick.set(c.code, { code: c.code, d: Math.hypot(c.x - grid.fx, c.z - grid.fz), x: c.x, z: c.z });
     }
     const want = [...pick.values()].sort((a, b) => a.d - b.d).slice(0, BLDG_MAX_CELLS);
     const ws = new Set(want.map(c => c.code));
-    for (const [k, c] of grid.cells) if (!ws.has(k)) c.leave = true; else c.leave = false;
+    // 한 번 세운 칸은 시야가 돌아도 지우지 않는다(12-07 사용자 「한두 개가 아니라 블록 자체가 사라진다 · 옅은 회색이 사라지는 중」 ·
+    // 「처음에 그리고 그 뒤로 안 그리기」). 전에는 화면에 보이는 칸(상한 24)만 남기고 나머지를 서서히 지워, 공전하며 시야가 바뀔 때마다
+    // 칸이 통째로 옅어졌다. 이제 지우는 때는 둘뿐 — 축척이 멀어 낮은 건물을 그리지 않을 때, 들고 있는 칸이 BLDG_HOLD_MAX 를 넘을 때
+    // (지금 화면 밖이면서 공전 중심에서 먼 칸부터)
+    const dT = c => Math.hypot(c.x - grid.tx, c.z - grid.tz);
+    for (const [k, c] of grid.cells) c.leave = !close && !ws.has(k);
+    if (close) {
+      const live = [...grid.cells].filter(([k, c]) => !c.leave && !ws.has(k)).sort((a, b) => dT(b[1]) - dT(a[1]));
+      for (let i = 0, over = grid.cells.size - BLDG_HOLD_MAX; i < live.length && i < over; i++) live[i][1].leave = true;
+    }
     if (grid.fetching) return;
-    const need = want.filter(c => !grid.cells.has(c.code)).slice(0, BLDG_BATCH).map(c => c.code);
+    let need = want.filter(c => !grid.cells.has(c.code)).slice(0, BLDG_BATCH);
+    // 화면 칸을 다 받았으면 공전 원 전체를 미리 받는다 — 중심에서 화면 아래 끝까지 + 반경 r 안, 중심에서 가까운 칸부터 BLDG_HOLD_MAX 까지.
+    // 한 바퀴 돌기 전에 둘레가 다 서 있어 돌면서 새로 세우거나 지우는 일이 없다
+    if (!need.length && close && grid.cells.size < BLDG_HOLD_MAX) {
+      const R = Math.hypot(grid.nx - grid.tx, grid.nz - grid.tz) + r;
+      need = cellsAround(grid.tx, grid.tz, R).filter(c => grid.idx.cells[c.code] && !grid.cells.has(c.code))
+        .slice(0, Math.min(BLDG_BATCH, BLDG_HOLD_MAX - grid.cells.size));
+    }
     if (!need.length) return;
-    for (const k of need) grid.cells.set(k, { st: 'loading', a: 0, leave: false });
+    for (const c of need) grid.cells.set(c.code, { st: 'loading', a: 0, leave: false, x: c.x, z: c.z });
+    need = need.map(c => c.code);
     grid.fetching = true; const t0 = performance.now();
     fetch(`/api/map/bldg?cells=${need.join(',')}`).then(x => x.json()).then(j => {
       grid.ms = Math.round(performance.now() - t0);
