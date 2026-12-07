@@ -71,6 +71,9 @@ const BLDG_SLICE_MS = 12;
 //: 낮은 건물 칸 — 그리는 반경 = 화면 가운데 축척 막대 값 × 이 배수(사용자 11-25 「1km 축척일 때 5km」)·칸을 다시 고르는 간격(ms)·
 //: 한 번에 받는 칸 수(가까운 칸부터). **초기값이다**
 const BLDG_VIEW_K = 5, BLDG_TICK_MS = 400, BLDG_BATCH = 16;
+//: 낮은 건물 칸을 한 번에 들고 있는 상한 — 화면에 보이는 땅(아래 끝 ~ 가운데 너머)을 덮는 칸 중 카메라 발밑에서 가까운 순으로 자른다.
+//  눕힌 시점은 보이는 땅이 길어 칸이 끝없이 늘 수 있다(먼 쪽은 안개가 덮는다). 전(발밑 원)에는 보통 7~9칸이었다(12-07)
+const BLDG_MAX_CELLS = 24;
 //: 기둥 높이(m) — 나빠짐·심각. 보이게 하려는 과장이다. **초기값이다**
 const H_DEG = 1300, H_SEV = 2400;
 //: 기둥이 눈에 보이는 꼭대기(기둥 높이의 비율) — 어두운 배색은 위로 갈수록 (1−h)^1.7 로 투명해져 절반 위는 0.3 아래로 옅다(밝은 배색은 끝까지 0.2).
@@ -662,7 +665,8 @@ export async function open(opt) {
     .then(([bl, sl, lm]) => alive ? buildTall(bl || [], sl || [], lm || []) : null).catch(() => {});
 
   // ② 낮은 건물 칸
-  const grid = { idx: null, cells: new Map(), q: [], busy: false, fetching: false, at: 0, bar: Infinity, ms: 0, n: 0, fx: 0, fz: 0, dx: 0, dz: 0 };
+  const grid = { idx: null, cells: new Map(), q: [], busy: false, fetching: false, at: 0, bar: Infinity, ms: 0, n: 0, fx: 0, fz: 0, dx: 0, dz: 0,
+    nx: 0, nz: 0, tx: 0, tz: 0 };
   bldgIndex().then(ix => { if (alive && ix) tallP.then(() => { grid.idx = ix; }); });
   const unP = (x, z) => [lon0 + x / KX, (360 / Math.PI) * Math.atan(Math.exp((my0 - z / KX) * Math.PI / 180)) - 90];
   const C_LAT = 30 / 3600, C_LON = 45 / 3600;
@@ -713,11 +717,20 @@ export async function open(opt) {
     if (!grid.idx || now - grid.at < BLDG_TICK_MS) return; grid.at = now;
     wrap.dataset.grid = `${nr}/${nb}/${nv}/${grid.ms}/${Math.round(maxS)}`;   // 잰 값(화면에 안 보임) — 칸/동/꼭짓점/마지막 받기 ms/가장 길게 막은 ms
     const close = grid.bar <= (opt.stScale && opt.stScale.t3 || 1000);
-    // 발밑에서 시선 방향으로 반경 r 만큼 앞을 가운데로 잡고(뒤쪽은 반 칸만), 발밑에서 가까운 칸부터 받는다
-    const r = grid.bar * BLDG_VIEW_K, cx = grid.fx + grid.dx * r * .5, cz = grid.fz + grid.dz * r * .5;
-    const want = close ? cellsAround(cx, cz, r).filter(c => grid.idx.cells[c.code])
-      .map(c => ({ code: c.code, d: Math.hypot(c.x - grid.fx, c.z - grid.fz), b: (c.x - grid.fx) * grid.dx + (c.z - grid.fz) * grid.dz }))
-      .filter(c => c.b > -750).sort((a, b) => a.d - b.d) : [];
+    // 고르는 땅 = **화면에 보이는 땅**이다(12-07 사용자 「돌면서 시야가 바뀌면 건물이 사라진다」 · gen-ui 에서 고쳤다던 것). 11-26 에는
+    // 발밑 앞 반경 r 원을 골랐는데, r(발밑 막대 × BLDG_VIEW_K)은 카메라 높이의 0.2~0.4배이고 30° 로 눕힌 시점의 화면 아래 끝은 발밑에서
+    // 높이의 0.84배 앞, 가운데는 1.73배 앞이다 — 고른 칸이 통째로 화면 밖(카메라 아래)이었다. 위에서 볼 때만 발밑 = 가운데라 보였고,
+    // 기울며 돌기 시작하면 가운데 칸이 빠져 서서히 지워졌다. 그래서 화면 아래 끝이 닿는 땅부터 가운데 너머 r/2 까지 이은 선을 반경 r 로
+    // 덮는다(위에서 볼 때는 가운데 둘레 원 — 전과 같다). 받는 순서는 그대로 발밑에서 가까운 칸부터 · 상한 BLDG_MAX_CELLS
+    const r = grid.bar * BLDG_VIEW_K, ex = grid.tx + grid.dx * r * .5, ez = grid.tz + grid.dz * r * .5;
+    const span = Math.hypot(ex - grid.nx, ez - grid.nz), steps = Math.max(1, Math.ceil(span / (r * .5)));
+    const pick = new Map();
+    if (close) for (let i = 0; i <= steps; i++) {
+      const k = i / steps;
+      for (const c of cellsAround(grid.nx + (ex - grid.nx) * k, grid.nz + (ez - grid.nz) * k, r))
+        if (grid.idx.cells[c.code] && !pick.has(c.code)) pick.set(c.code, { code: c.code, d: Math.hypot(c.x - grid.fx, c.z - grid.fz) });
+    }
+    const want = [...pick.values()].sort((a, b) => a.d - b.d).slice(0, BLDG_MAX_CELLS);
     const ws = new Set(want.map(c => c.code));
     for (const [k, c] of grid.cells) if (!ws.has(k)) c.leave = true; else c.leave = false;
     if (grid.fetching) return;
@@ -1379,7 +1392,11 @@ export async function open(opt) {
     // 커져(먼 땅을 본다) 1km 를 넘는 순간 낮은 건물이 모두 빠졌다. 발밑 축척 = 카메라 높이로 바로 내려다볼 때의 막대 값 — 기준(1km)·반경 배율은 그대로
     const mppF = 2 * Math.max(1, cam.position.y) * tanH / H;
     grid.bar = SC ? SC.nice(mppF) : mppF * 100;
-    grid.fx = cam.position.x; grid.fz = cam.position.z;
+    grid.fx = cam.position.x; grid.fz = cam.position.z; grid.tx = ctl.target.x; grid.tz = ctl.target.z;
+    // 화면 아래 끝 가운데가 닿는 땅 — 그 광선이 땅을 못 만나면(올려다볼 때) 발밑
+    pa.set(0, -1, .5).unproject(cam).sub(cam.position);
+    if (pa.y < -1e-6) { const t = -cam.position.y / pa.y; grid.nx = cam.position.x + pa.x * t; grid.nz = cam.position.z + pa.z * t; }
+    else { grid.nx = grid.fx; grid.nz = grid.fz; }
     { const dx = ctl.target.x - cam.position.x, dz = ctl.target.z - cam.position.z, L = Math.hypot(dx, dz); grid.dx = L > 1 ? dx / L : 0; grid.dz = L > 1 ? dz / L : 0; }
     const allSt = SC ? SC.nice(mppC) <= SC.t3 : mppC <= T3_MPP;
     let nb = 0;
