@@ -2290,6 +2290,12 @@ class PemdbGen:
         #: 직전 1분에 셀마다 **세션 레코드를 낸** 서로 다른 원래 가입자 수(데려온 사람 뺌) — 행사장에 「머무는」 사람 수의
         #: 기준이다(`_crowd_now` · 2026-12-07). 위 `_people_prev` 는 그 분에 호를 낸 사람이라 훨씬 적다
         self._present_prev: dict[str, int] = {}
+        #: 직전 1분 끝에 셀마다 **세션이 열려 있던** 가입자(데려온 사람 포함) — 행사장에서 이 분 호를 걸 사람을 그 셀에서
+        #: 세션이 없는 사람 중에 고른다(`_crowd_now` · 2026-12-07 로컬 F-654)
+        self._busy_prev: dict[str, set] = {}
+        #: 직전 1분 데려온 사람 호 중 세션이 생긴 몫(행사장마다) — 이 분 호 수를 그만큼 늘린다(`_crowd_now`). 잰 값이다
+        self._crowd_called: dict[str, set] = {}
+        self._crowd_yield: dict[str, float] = {}
         self.dist = Distributions(
             data_dir / "pemdb1" / "_distributions.json",
             random.Random(seed + 101), success_only=success_only,
@@ -2859,6 +2865,10 @@ class PemdbGen:
             if lvl <= 0.0:
                 continue
             take = plan["take"]
+            # 가짜 객체(시험)에는 아래 둘이 없을 수 있다 — 없으면 「아직 못 쟀다」로 본다
+            called = getattr(self, "_crowd_called", {}).setdefault(sc.id, set())
+            q = getattr(self, "_crowd_yield", {}).get(sc.id) or 1.0
+            called.clear()
             for k in plan["stay"]:
                 cell = self.gen.cell_by_key.get(k)
                 if cell is None or (suppress is not None and suppress(cell)):
@@ -2876,10 +2886,33 @@ class PemdbGen:
                 mine = plan["roster"][k]
                 if len(mine) < size:
                     mine.extend(take(size - len(mine)))
+                # **머무는 사람이 늘 데이터를 쓰게 한다 — 세션이 끊긴 사람만 이 분 새로 건다**(2026-12-07 · 로컬 F-654 ×1.23). 전에는
+                # 직전 1분에 호를 낸 원래 사람 수(``n``)만큼 명단을 차례로 돌려 걸었다 — 호·세션 수는 원래 사람과 같았는데(하니스
+                # 20분: 호 102 대 114 · 세션 246 대 256) 같은 사람이 앞 세션이 살아 있는 동안 또 걸어 세션이 몇 사람에게 겹쳤고,
+                # **서로 다른 사람**이 덜 늘었다(원래 사람은 한 사람이 드물게 걸어 세션 하나가 곧 한 사람이다). 판정(셀 체감
+                # `ACTIVE_SUBS`)은 사람을 센다. 그래서
+                # * 머무는 사람 = ``size``(직전 1분 그 셀에 세션이 있던 원래 사람 × 몫 × 강도 · 위) — 바뀌지 않는다
+                # * 이 분 호를 거는 사람 = 머무는 사람 중 **지금 그 셀에 세션이 없는 사람**만, 모자란 만큼(``size`` − 세션이 이어지는 사람)
+                # 쉬는 사람이 모자라면 명단에 더 데려온다(같은 줄 · ``take``). 몫·강도는 그대로다 — 새 값이 없다. 생성량도 그대로다
+                # (호출부가 이 호 수만큼 평소 호를 뺀다)
+                busy = getattr(self, "_busy_prev", {}).get(k) or ()
                 here = mine[:size]
-                if here and n:
-                    at = ((minute - sc.start_minute) * n) % len(here)
-                    out.extend((here[(at + i) % len(here)], cell) for i in range(min(n, len(here))))
+                using = sum(1 for x in here if getattr(x, "imsi", x) in busy)
+                # 호를 걸어도 세션이 안 생기는 사람이 있다(알림만 받는 절차 · DNS 실패 등) — 직전 1분 데려온 사람 호 중 세션이
+                # 생긴 몫(잰 값 ``q``)으로 나눠 모자란 사람이 실제로 채워지게 한다. **한 분에 거는 호는 ``n / q`` 까지다** — 원래 사람이
+                # 그 셀에서 거는 호와 같은 빠르기다. 모자란 사람을 한 분에 다 채우면 첫 분에 대상 셀 호가 수십 배로 튄다(호 수 불변 ·
+                # 밤 시험 61). 그래서 사람은 세션 길이만큼 걸려 차오르고, 다 차면 끊긴 사람만 다시 건다
+                need = min(math.ceil(max(0, size - using) / q), math.ceil(n / q))
+                idle = [x for x in mine if getattr(x, "imsi", x) not in busy]
+                if len(idle) < need:
+                    more = take(need - len(idle))
+                    mine.extend(more)
+                    idle.extend(more)
+                if idle and need:
+                    at = ((minute - sc.start_minute) * need) % len(idle)
+                    got = [idle[(at + i) % len(idle)] for i in range(min(need, len(idle)))]
+                    out.extend((x, cell) for x in got)
+                    called.update(getattr(x, "imsi", x) for x in got)
             path = plan["path"]
             if not path:
                 continue
@@ -2906,6 +2939,8 @@ class PemdbGen:
                             self.gen.tau_events.append((si, was, cell))
         for gone in set(self._crowd) - live:
             del self._crowd[gone]
+            self._crowd_called.pop(gone, None)
+            self._crowd_yield.pop(gone, None)
         return out
 
     def _crowd_plan(self, sc: Scenario) -> dict:
@@ -2976,6 +3011,8 @@ class PemdbGen:
               f"{len(near)}셀(직전 {sum(prev.get(c.cell_key, 0) for c in near)}) · 역 "
               f"{_faults.STATION_NAMES.get(station, station)} 길 {len(path)}셀(직전 {sum(prev.get(c.cell_key, 0) for c in path)})",
               flush=True)
+        # 대상·인근 셀 목록 — 판정과 대조할 때 쓴다(2026-12-07 · 로컬 F-654 대상 셀을 찾지 못했다)
+        print(f"    대상 셀 {','.join(c.cell_key for c in venue)} · 인근 셀 {','.join(c.cell_key for c in near) or '없음'}", flush=True)
         plan.update(stay=[c.cell_key for c in stay], roster={c.cell_key: [] for c in stay}, path=path, take=take,
                     venue=[c.cell_key for c in venue], near=[c.cell_key for c in near], station=station)
         return plan
@@ -4238,6 +4275,22 @@ class PemdbGen:
         crowd_all = {sub.imsi for p in self._crowd.values() for v in p["roster"].values() for sub in v} if self._crowd else set()
         self._present_prev = {k: len(v - crowd_all) if crowd_all else len(v)
                               for k, v in self.sessions.minute_users.items()}
+        if self._crowd:
+            # 다음 분으로 **이어지는** 세션의 사람(셀마다) — 이 분에 끝난 세션의 사람은 다음 분 쉬는 사람이다(`_crowd_now`)
+            busy: dict[str, set] = {}
+            for x in self.sessions.active:
+                busy.setdefault(x.cell.cell_key, set()).add(x.user[0])
+            self._busy_prev = busy
+            # 이 분 데려온 사람 호 중 세션이 생긴 몫 — 다음 분 호 수를 이것으로 나눈다(잰 값 · 못 쟀으면 앞 값을 둔다)
+            mu = self.sessions.minute_users
+            for fid, called in self._crowd_called.items():
+                # 행사장 셀(대상·인근)에 세션이 생긴 사람만 센다 — 데려온 사람의 집 쪽 세션은 넣지 않는다
+                plan = self._crowd.get(fid) or {}
+                seen = set().union(*(mu.get(k, ()) for k in plan.get("stay", ()))) if plan else set()
+                if called:
+                    self._crowd_yield[fid] = (len(called & seen) / len(called)) or self._crowd_yield.get(fid, 1.0)
+        else:
+            self._busy_prev = {}
         # 끊긴 계열은 **목록에서 뺀다** — 빈 리스트로 두면 적재가 빈 Parquet
         # 파일을 만들고, 집계가 그 0행을 "값이 0" 으로 읽을 자리가 생긴다
         # (불변규칙 4). 파일이 없으면 그 분은 **없는 것**이고 그게 사실이다.
