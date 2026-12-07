@@ -2943,6 +2943,59 @@ class PemdbGen:
             self._crowd_yield.pop(gone, None)
         return out
 
+    def _crowd_extra_now(self, minute: int, active: list[Scenario], suppress) -> dict[int, object]:
+        """이 분 행사장에 와 있는 **추가 가입자** — 순번 → 행사장 셀(2026-12-07 케이 · 로컬 F-656 ×1.08).
+
+        행사장 셀의 사람은 둘이다 — 데이터를 쓰는 기존 가입자(`_crowd_now` 가 데려온다)와 연결만 유지하며 1~2분에 TAU 한
+        건을 내는 추가 가입자(`extra_drafts`). 판정(셀 체감 `ACTIVE_SUBS`)은 TAU 를 낸 사람도 센다(graphio `xp_agg._bake_cp`).
+        `_crowd_now` 는 기존 가입자만 몫만큼 더해서, 추가 가입자가 대부분인 셀에서는 사람이 거의 늘지 않았다 — F-656
+        有楽町 15셀: 호를 낸 원래 사람 5 · U-Plane 사람 약 10 · TAU 낸 추가 가입자 약 105 → 주입 중 ×1.08(F-654 ×1.28 도 같은 원인).
+
+        그래서 추가 가입자도 같은 몫으로 데려온다 — 대상·인근 셀마다 **그 셀에 사는 추가 가입자 수**(쓰는 순번 `extra_n` 아래)
+        × `crowd_add_share` × 강도를 올림한 만큼, 이 셀들에 살지 않는 추가 가입자를 장애 ID 로 섞은 줄 앞에서부터 그 셀에 둔다.
+        데려온 사람은 **자기 박자 그대로** 집 셀 대신 행사장 셀에서 기록을 낸다 — 원래 주민과 같은 꼴이라 한 분에 보이는
+        몫도 같다. **생성량은 그대로다**(기록이 집에서 행사장으로 옮길 뿐). 몫·강도는 `_crowd_now` 와 같은 값이다 — 새 값이 없다.
+        억제된 셀(무호 장애)에는 두지 않는다(그 사람은 그 분 집에서 낸다).
+        """
+        k_max = getattr(self, "extra_n", 0)
+        by = getattr(self, "_extra_by_cell", None)
+        if not k_max or by is None:
+            return {}
+        out: dict[int, object] = {}
+        gen = self.gen
+        for sc in active:
+            if sc.kind not in self.CROWD_KINDS:
+                continue
+            plan = self._crowd.get(sc.id)
+            if not plan or not plan.get("stay"):
+                continue
+            lvl = sc.intensity(minute)
+            if lvl <= 0.0:
+                continue
+            if "xroster" not in plan:
+                here = {gen.cell_index[k] for k in plan["stay"] if k in gen.cell_index}
+                here |= {gen.cell_index[c.cell_key] for c in plan.get("path", ()) if c.cell_key in gen.cell_index}
+                pool = [j for j, s in enumerate(self.extra_subs) if s.home_cell not in here]
+                random.Random(f"crowd-x:{sc.id}").shuffle(pool)
+                plan["xpool"], plan["xroster"] = pool, {k: [] for k in plan["stay"]}
+            pool = plan["xpool"]
+            for k in plan["stay"]:
+                cell = gen.cell_by_key.get(k)
+                if cell is None or (suppress is not None and suppress(cell)):
+                    continue
+                idx = gen.cell_index.get(k)
+                live = sum(1 for j in by.get(idx, ()) if j < k_max)
+                size = math.ceil(self.fault.crowd_add_share * lvl * live)
+                mine = plan["xroster"][k]
+                # 쓰는 순번 밖(``extra_n`` 을 줄였다)은 건너뛰고 줄에서 앞에서부터 채운다 — 한 사람은 한 셀에만 쓴다
+                while len([j for j in mine if j < k_max]) < size and pool:
+                    j = pool.pop()
+                    if j < k_max:
+                        mine.append(j)
+                for j in [j for j in mine if j < k_max][:size]:
+                    out[j] = cell
+        return out
+
     def _crowd_plan(self, sc: Scenario) -> dict:
         """행사장 계획 — 대상·인근 셀, 역에서 오는 길, 데려올 사람 줄. 장애 ID 로 정해 같은 주입이면 같다.
 
@@ -3553,6 +3606,8 @@ class PemdbGen:
         # 는 폭주·폴백 상한의 기준이라 그대로 두고 평소 호 추첨 횟수만 줄인다
         # 행사장으로 데려온 사람의 호(2번 · `_crowd_now`) — 평소 호에서 같은 수를 뺀다(생성량 그대로)
         crowd_now = self._crowd_now(minute, active, suppress) if n_calls else []
+        # 행사장으로 데려온 **추가 가입자**(연결만 유지하는 사람) — 순번 → 행사장 셀. 주기 기록을 집 셀 대신 거기서 낸다(`_crowd_extra_now`)
+        crowd_x = self._crowd_extra_now(minute, active, suppress) if n_calls else {}
         plain_calls = max(0, n_calls - self._sa_floor_calls(minute, active)
                           - self._moved_floor_calls(minute, active, n_calls) - len(crowd_now))
 
@@ -3626,7 +3681,7 @@ class PemdbGen:
                 r.seed(xr.getrandbits(64))
             for j in self._extra_beat(slot_start, k):
                 sub = self.extra_subs[j]
-                cell = gen.cells[sub.home_cell]
+                cell = crowd_x.get(j) or gen.cells[sub.home_cell]
                 if suppress is not None and suppress(cell):
                     continue
                 rec, cell = gen.base_lte_call(ts, slot_start, at=(sub, cell))
