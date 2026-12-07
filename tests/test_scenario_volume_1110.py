@@ -73,7 +73,7 @@ def test_50_japanese_has_nothing_missing_or_stale():
 def test_unknown_volume_gives_reason_volume(v):
     d = ui.api_scenario_report(v)
     assert d["ok"] is False and d["reason"] == "volume" and d["volume"] == v
-    assert d["volumes"] == [15, 50] and "report" not in d
+    assert d["volumes"] == [15, 50, 75] and "report" not in d
 
 
 def test_route_declares_volume_as_int_query_parameter():
@@ -179,7 +179,7 @@ def test_load_reads_both_volumes_once_and_ignores_the_old_vol_query(tmp_path):
 const urls=[];
 globalThis.fetch=async u=>{ urls.push(u); return {json:async()=>({ok:true,report:{scenarios:[{no:1,tag:u}]},how:{},timing:{},l3:[],l3_broken:0})}; };
 (async()=>{ await load(); console.log(JSON.stringify({urls:urls.sort(),drawn,warns:warns.filter(Boolean)})); })();""")
-    assert out["urls"] == ["/api/scenario-report", "/api/scenario-report?volume=50"]
+    assert out["urls"] == ["/api/scenario-report", "/api/scenario-report?volume=50", "/api/scenario-report?volume=75"]
     assert len(out["drawn"]) == 1 and out["warns"] == [], "탭이 없으므로 한 번만 그리고 ?vol= 은 받기만 한다"
 
 

@@ -360,7 +360,7 @@ def test_cli_annotate_volume_mismatch_is_refused(cli_box, tmp_path, capsys):
 def test_cli_parser_knows_annotate_and_volume_choices():
     import argparse
     src = (Path(cli.__file__)).read_text(encoding="utf-8")
-    assert 'choices=("add", "annotate", "prune")' in src and 'choices=(15, 50)' in src
+    assert 'choices=("add", "annotate", "prune")' in src and 'choices=(15, 50, 75)' in src
     with pytest.raises(SystemExit):
         cli.main(["l3", "add", "x.json", "--volume", "99"])
 
