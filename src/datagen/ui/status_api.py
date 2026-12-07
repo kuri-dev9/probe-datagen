@@ -530,7 +530,7 @@ def _extra_range() -> tuple[int, int, int]:
 
     상한은 생성기가 기동 때 미리 만드는 수라(`PemdbGen._make_extra_subs`) 그보다 큰 값은 받지 않는다."""
     pem = _pem_cfg()
-    hi = int(pem.get("extra_lte_max", 100_000))
+    hi = int(pem.get("extra_lte_max", 200_000))
     return EXTRA_LTE_MIN, hi, int(pem.get("extra_lte_subs", EXTRA_LTE_MIN))
 
 

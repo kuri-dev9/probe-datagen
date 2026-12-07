@@ -2524,6 +2524,13 @@ class PemdbGen:
 
         대가: 셀 목록이 바뀌면(마스터·생성 범위) 사람들의 셀이 많이 바뀐다 — 링은 빠진 셀의 사람만 옮겼다. 셀 목록은
         기동 때 한 번 정해지므로 같은 설정이면 같다.
+
+        **기존 가입자가 적은 셀부터 채운다**(2026-12-08 사용자 「비율로 때려서 늘리지 말고 모든 셀에 골고루 · 가입자 별로
+        없는 셀에 추가 가입자를 더」). 셀의 지금 인원에 그 셀에 이미 사는 기존 가입자(`gen.subs` 의 `home_cell`)를 더한다 —
+        순번마다 「(기존 + 추가 + ½) ÷ 몫」이 가장 작은 셀이 받으므로, 기존 인원이 적은 셀이 먼저 차고(물 채우기) 모두가
+        같은 높이(몫 배)에 닿은 뒤에는 고르게 나눈다. 새 기준값은 없다. 차례로 한 명씩 주므로 **앞 ``k`` 명의 배정은 더 큰
+        ``n`` 의 앞부분과 같다** — 막대를 8만에서 12만으로 올려도 앞 8만 명의 셀은 그대로다. 기존 가입자가 없으면(시험 ·
+        풀이 비었음) 예전 정원 비례 배정과 같다
         """
         import heapq
 
@@ -2531,9 +2538,15 @@ class PemdbGen:
         r = [float((resid or {}).get(c.cell_key, 0.0)) for c in cells]
         mean_r = sum(r) / len(r) if r else 0.0
         w = [boost if ((mean_r > 0 and x > mean_r) or c.cell_key in line_keys) else 1.0 for c, x in zip(cells, r)]
-        heap = [(0.5 / wi, zlib.crc32(c.cell_key.encode()), i) for i, (c, wi) in enumerate(zip(cells, w))]
-        heapq.heapify(heap)
+        # 셀마다 이미 사는 기존 가입자 — 이 수부터 쌓는다(위 docstring · 물 채우기)
         got = [0] * len(cells)
+        for sub in getattr(self.gen, "subs", None) or []:
+            hc = getattr(sub, "home_cell", None)
+            if hc is not None and 0 <= hc < len(cells):
+                got[hc] += 1
+        self._extra_home_base = list(got)
+        heap = [((got[i] + 0.5) / wi, zlib.crc32(c.cell_key.encode()), i) for i, (c, wi) in enumerate(zip(cells, w))]
+        heapq.heapify(heap)
         out: list[int] = []
         for _ in range(max(0, n)):
             _, tie, i = heapq.heappop(heap)
@@ -2560,7 +2573,7 @@ class PemdbGen:
         이동 그룹에 넣지 않는다 — 고정 가입자다(노선·이동 시나리오 9·15 는 기존 가입자가 맡는다).
 
         **머무는 셀은 셀별 정원대로 나눈다**(2026-11-26 · `_extra_homes`) — 모든 셀에 사람이 있고, 주택가·야마노테선
-        셀이 `extra_home_boost` 배를 받는다.
+        셀이 `extra_home_boost` 배를 받는다. 12-08 부터 기존 가입자가 적은 셀이 먼저 받는다(물 채우기).
         """
         import dataclasses
 

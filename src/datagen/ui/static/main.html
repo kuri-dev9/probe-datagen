@@ -381,7 +381,7 @@
         <b id="extra-label" style="color:var(--fg)">—</b> 명
         <span id="extra-msg" class="dim" style="margin-left:8px"></span>
       </label>
-      <input id="extra" type="range" min="10000" max="100000" step="5000" value="10000"
+      <input id="extra" type="range" min="10000" max="200000" step="5000" value="10000"
              style="width:100%; margin:6px 0"
              oninput="document.getElementById('extra-label').textContent=Number(this.value).toLocaleString()"
              onchange="saveExtra(Number(this.value))">
