@@ -540,8 +540,14 @@ def _daily_view(conn) -> dict:
     return {"daily_lines": [{"n": n, **d} for n, d in daily_lines(conn)], "daily_hour_min": DAILY_HOUR_MIN}
 
 
+#: 생성량 상한(%) — 100% 는 기준 요율(`lte_call` 분당 2만 호)이다. 생성기(`set_volume_pct`)는 상한이 없고 이 화면·API
+#: 만 막았다. 200% 는 2026-12-08 사용자 「75%(분당 1.5만 호)를 4만으로」 — 분당 4만 호가 200% 다. TAU 기록·SA 폴백은
+#: 있는 사건 중 남길 몫이라 생성기 안에서 100% 에서 멈춘다(이동하는 사람 수는 가입자 풀이 정한다)
+VOLUME_PCT_MAX = 200
+
+
 class SettingsReq(BaseModel):
-    #: 생성량 비율(%). 0~100. **이것이 정본이고 절대값은 유도값이다.**
+    #: 생성량 비율(%). 0~200(`VOLUME_PCT_MAX`). **이것이 정본이고 절대값은 유도값이다.**
     volume_pct: float | None = None
     #: 추가 가입자(명) — lte_call 만 만든다. 1만~`extra_lte_max`
     extra_lte_subs: int | None = None
@@ -661,8 +667,8 @@ def api_set_settings(req: SettingsReq):
                        json.dumps(req.reassign) if req.reassign else "")
         if req.volume_pct is not None:
             pct = float(req.volume_pct)
-            if not 0 <= pct <= 100:
-                raise HTTPException(400, f"생성량 비율은 0~100 입니다: {pct}")
+            if not 0 <= pct <= VOLUME_PCT_MAX:
+                raise HTTPException(400, f"생성량 비율은 0~{VOLUME_PCT_MAX} 입니다: {pct}")
             # 0 은 받는다 — "만들지 않는다"는 뜻이고 그 구간은 **비어 있는 것이
             # 사실이다**(불변규칙 4). `enabled=false` 와 다르다: 그쪽은 틱
             # 자체를 건너뛰고 이쪽은 틱이 돌면서 0건을 만든다.
