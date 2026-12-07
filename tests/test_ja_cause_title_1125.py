@@ -60,10 +60,11 @@ def _title_for_pieces():
     for n in ast.walk(tree):
         if isinstance(n, ast.FunctionDef) and n.name == "title_for":
             for sub in ast.walk(n):
-                if isinstance(sub, ast.Assign) and any(getattr(t, "id", "") == "kpi_label" for t in sub.targets):
-                    kpi_label = ast.literal_eval(sub.value)
                 if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and HANGUL.search(sub.value):
                     consts.add(sub.value)
+        # 증상 이름표는 12-06 부터 모듈 상수 `TITLE_KPI_LABEL` 이다(`title_for` 는 그것을 부르기만 한다)
+        if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "TITLE_KPI_LABEL" for t in n.targets):
+            kpi_label = ast.literal_eval(n.value)
         if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "NODE_TITLE_NAME" for t in n.targets):
             node_names = ast.literal_eval(n.value)
     return kpi_label, consts, node_names

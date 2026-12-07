@@ -206,7 +206,17 @@ def test_write_truth_still_writes_ground_truth_unchanged_and_archives_after_it()
     # 채점(graphio)은 원장을 읽지 않는다
     gp = ROOT.parent / "graphio-probe-rca" / "src"
     if gp.exists():
-        assert not any("truth_by_fault" in f.read_text(encoding="utf-8", errors="ignore") for f in gp.rglob("*.py"))
+        # 12-07: `api/xp_replay.py` 머리말이 「읽지 않는다」고 그 이름을 적는다 — 설명 글(docstring)은 읽는 코드가 아니다. 코드 속 문자열만 센다
+        import ast
+
+        def reads(f):
+            tree = ast.parse(f.read_text(encoding="utf-8", errors="ignore"))
+            docs = {id(n.body[0].value) for n in ast.walk(tree)
+                    if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.body
+                    and isinstance(n.body[0], ast.Expr) and isinstance(getattr(n.body[0], "value", None), ast.Constant)}
+            return any(isinstance(n, ast.Constant) and isinstance(n.value, str) and "truth_by_fault" in n.value
+                       and id(n) not in docs for n in ast.walk(tree))
+        assert not any(reads(f) for f in gp.rglob("*.py"))
 
 
 # ── 높은 건물 레이어 ──────────────────────────────────────────────────────────

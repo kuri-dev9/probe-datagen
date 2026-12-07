@@ -17,7 +17,7 @@ from datagen.ui import map_api, pages
 
 ROOT = Path(__file__).resolve().parents[1]
 GRAPHIO = ROOT.parent / "graphio-probe-rca"
-NAMES_MD = GRAPHIO / "docs" / "jp" / "원인-쉬운이름-1114.md"
+NAMES_MD = GRAPHIO / "docs" / "05-장애-시나리오" / "검토-기록" / "원인-쉬운이름-1114.md"
 STATIC = ROOT / "src" / "datagen" / "ui" / "static"
 
 
