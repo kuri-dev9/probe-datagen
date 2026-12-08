@@ -1044,7 +1044,7 @@ KIND_SPECS: dict[str, dict] = {
     # 2026-11-21 오후 사용자 — 「다운로드가 끊겨 앱 자체가 먹통 · 게임 또는 웹 한 가지」 → 케이: 게임 한 앱. 업링크 혼잡
     # (Q-09)을 걷고 **그 게임만 정체(Q-04)** 로 바꿨다(graphio R-41 도 같은 날 Q-04 로). 길이는 계단 그대로 25분이다
     "event_crowd": dict(
-        title="행사장 특정 앱 먹통",
+        title="이상 밀집 품질 저하",
         truth_code="EVENT_CROWD", truth_category="RAN",
         expect_rules=("R-41",), expect_geo="POINT",
         shape="STEPS", steps=((3, 0.50), (23, 1.00), (25, 0.40)),

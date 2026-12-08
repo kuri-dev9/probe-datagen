@@ -751,7 +751,7 @@ _JA_CAUSE = {
     "cause:RAN_CAPACITY_CONGESTION": "基地局の混雑(人の集中)",
     "cause:RAN_MOBILITY_ISSUE": "移動中の隣の基地局への引き継ぎ失敗",
     "cause:RAN_HO_INTERRUPTION": "4G↔5G 切替時の一時停止",
-    "cause:EVENT_CROWD": "イベント会場の特定アプリ不通",
+    "cause:EVENT_CROWD": "異常密集による品質低下",
     "cause:RAN_NODE_DOWN": "基地局の停止",
     "cause:RAN_AREA_DEGRADATION": "広い地域の品質低下",
     "cause:MME_OVERLOAD": "接続管理装置の過負荷 (MME)",

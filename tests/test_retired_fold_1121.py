@@ -73,7 +73,7 @@ def test_kind_labels_take_the_new_names_and_the_daily_load_name():
         if k in common.KIND_LABELS:
             assert common.KIND_LABELS[k] == v, k
     assert common.KIND_LABELS["capacity_shift"] == "매일 같은 시각 부하"
-    assert common.KIND_LABELS["event_crowd"] == "행사장 특정 앱 먹통"
+    assert common.KIND_LABELS["event_crowd"] == "이상 밀집 품질 저하"
 
 
 def test_the_scenario_how_file_marks_only_retired_numbers():

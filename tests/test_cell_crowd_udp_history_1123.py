@@ -50,7 +50,7 @@ def test_zero_intensity_and_stall_sessions_are_skipped(rec):
     assert rec["congest"] == [] and rec["fade"] == 0
 
 
-# 2. 행사장 특정 앱 먹통은 그대로 사람 단위 50% (회귀 — 결정 대기)
+# 2. 이상 밀집 품질 저하은 그대로 사람 단위 50% (회귀 — 결정 대기)
 def test_event_crowd_keeps_the_person_level_half(monkeypatch):
     src = inspect.getsource(S)
     assert "if not congested_user(plan.imsi, sc.id, intensity, share=0.5):" in src

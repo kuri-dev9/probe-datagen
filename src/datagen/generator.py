@@ -1347,7 +1347,7 @@ class Generator:
     _SITE_KINDS = ("cdn_degradation",)
     #: 결제 그룹 앱으로 거는 kind (`j-sc-22`)
     _PAY_KINDS = ("pay_dns_delay",)
-    #: 게임 앱 하나로 거는 kind(`j-sc-23` · 2026-11-21 「행사장 특정 앱 먹통」)
+    #: 게임 앱 하나로 거는 kind(`j-sc-23` · 2026-11-21 「이상 밀집 품질 저하」)
     _GAME_KINDS = ("event_crowd",)
     #: **결제·스트리밍 밖의 서비스 앱 하나**로 거는 kind(2026-11-19 · 28 ②·33). 22번(결제)·21번(스트리밍)과
     #: 대상이 겹치지 않게 그 두 그룹을 뺀다. 33 ② 는 TLS 를 TCP 위에서 보므로 TCP 앱만 고른다
