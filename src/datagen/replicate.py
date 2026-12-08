@@ -1,0 +1,341 @@
+"""씨앗 1분을 K배로 — **복제기**(2026-12-08 사용자 「100% XDR 을 만들어 낸다 생각하지 말고 복제해서 쓰는 방식」).
+
+## 왜
+
+목표는 분당 호 100만 건 · 1분 활성 가입자 약 50만 명이다. 생성기는 기록을 한 건씩 만들어 서버에서 분당 약 7만 호가
+한계다(야간 보고 1208 §7). 그래서 생성기는 **씨앗**(지금 규모)을 그대로 만들고 — 이동 · 행사장 · 장애 주입이 모두 씨앗에
+걸린다 — 쓰기 직전에 이 모듈이 표째로 K배 늘린다. 1분 100만 행에 1초 안쪽이다(맥스 시제품 실측, 로컬 맥).
+
+## 쌍둥이
+
+씨앗 가입자 한 명에게 쌍둥이 ``k = 1..K-1`` 이 붙는다(``k = 0`` 은 원본 그대로). 쌍둥이의 값은 **(씨앗 IMSI, k) 로만**
+정한다 — 난수를 쓰지 않아 매 분 같은 쌍둥이가 같은 사람이고, C-Plane 과 U-Plane 이 같은 사람 · 같은 셀로 이어진다.
+
+| 칸 | 바꾸는 법 |
+| --- | --- |
+| IMSI · MDN | 씨앗 순번(`identity._scatter` 의 역)에 ``k × stride`` 를 더한 순번으로 `synth_imsi` · `synth_mdn` 과 같은 규칙 |
+| IMEI · VENDOR · MODEL | 씨앗에 나온 기종 가운데 하나. TAC 는 그 기종의 것(쌍둥이 순번 백만 단위마다 그 기종의 TAC 변형) — IMEI 가 겹치지 않는다 |
+| 셀(FIRST · LAST · INTERVAL_FIRST · OLD_CALL_LAST · U-Plane) | 같은 시군구(`adm_sgg_cd`) 안의 k 번째 다른 셀. TAC 도 그 셀 것 |
+| 앱 | 같은 `APP_GROUP_CODE` 안의 다른 앱(그 계열의 대표 행에서 앱 칸을 통째로) |
+| SESSION_ID | 끝에 쌍둥이 번호 두 자리 |
+| 시각 | 호 시작 · 끝(epoch)을 같은 양만큼 ±10초 — 분 귀속 `EVENT_TIME` 은 그대로 |
+| 측정값 | RTT · 응답 시간 · 전송 시간 ±5% |
+
+## 장애가 번지지 않게
+
+장애는 씨앗에 걸려 있다. 복제본을 멀쩡한 셀로 옮기면 실패 기록이 장애 범위 밖으로 번진다. 그래서 그 분에 걸린 주입의
+범위(`fault_scope`)는 **옮기지 않는다** — 대상 셀 · 대상 eNB 의 셀 · 핸드오버 쌍 · 그 주변 셀에서 난 기록은 쌍둥이도
+제자리, 대상 기종 · 대상 앱의 기록은 기종 · 앱을 바꾸지 않고 다른 기록이 그 기종 · 앱으로 바뀌어 들어오지도 않는다.
+장비(SGW · PGW · MME) · APN 칸은 원래 바꾸지 않으므로 그 축의 장애는 그대로 따라간다. 시군구 · 시도 장애는 셀이 같은
+시군구 안에서만 움직이므로 번지지 않는다. 비율 지표는 씨앗과 같고 건수 · 인원은 K배다.
+
+``K = 1`` 이면 아무것도 하지 않는다(`Replicator` 를 만들지 않는 것과 같다).
+"""
+from __future__ import annotations
+
+import zlib
+from dataclasses import dataclass, field
+
+import polars as pl
+
+from .identity import _AFFINE, _AFFINE_MDN, tac_for
+
+#: 쌍둥이 셀 대응의 걸음 — 셀 수와 서로소인 큰 소수면 k 마다 다른 셀이 고르게 나온다
+_STEP = 7919
+#: 쌍둥이 IMEI 의 TAC 변형 걸음(`_ids` — SNR 6자리를 넘는 순번)
+_TAC_STEP = 104_729
+_MSIN_MOD = 10 ** 8
+_A, _B = _AFFINE[8]
+_A_INV = pow(_A, -1, _MSIN_MOD)
+#: 칸 이름 → 같은 행에서 함께 바뀌는 (eNB, 셀, TAC) 칸. TAC 칸이 없으면 None
+CPLANE_LOC = (("FIRST_ENB_ID", "FIRST_CELL_ID", None),
+              ("LAST_ENB_ID", "LAST_CELL_ID", None),
+              ("INTERVAL_FIRST_ENB_ID", "INTERVAL_FIRST_CELL_ID", "INTERVAL_FIRST_TAC"),
+              ("OLD_CALL_LAST_ENB_ID", "OLD_CALL_LAST_CELL_ID", "OLD_CALL_LAST_TAC"))
+UPLANE_LOC = (("ENB_ID", "CELL_ID", None),)
+#: 같은 양만큼 옮기는 epoch 칸(차이가 지표다 — 하나만 옮기면 응답 시간이 바뀐다)
+EPOCH_COLS = {"lte_call": ("CALL_START_TIME", "CALL_END_TIME"),
+              "http": ("REQUEST_TIME", "RESPONSE_TIME"),
+              "dns": ("REQUEST_FIRST_TIME", "RESPONSE_TIME")}
+#: ±5% 흔드는 측정값(시간 꼴만 — 크기 · 건수는 비율의 분자 · 분모라 그대로 둔다)
+JITTER_COLS = ("CALL_DURATION_TIME", "INITIAL_ACCESS_DURATION", "INITIAL_CORE_DURATION",
+               "UPLINK_RTT_TIME", "DNLINK_RTT_TIME", "DLT_THROUGHPUT_TIME_UP", "DLT_THROUGHPUT_TIME_DN",
+               "THROUGHPUT_TIME_UP", "THROUGHPUT_TIME_DN")
+#: 앱 하나를 이루는 칸(계열마다 있는 것만) — 앱을 바꾸면 통째로 바꾼다
+APP_COLS = ("APP_ID", "APP_IP", "APP_IPV6", "APP_PORT", "HOST", "HOST_SITE", "CLIENT_HELLO_DOMAIN", "QUERY_NAME")
+
+
+@dataclass
+class Scope:
+    """그 분에 걸린 주입의 범위 — 이 안의 기록은 옮기지 않는다(머리말 「장애가 번지지 않게」)"""
+    cells: set[str] = field(default_factory=set)            # "eNB-셀"
+    models: set[tuple[str, str]] = field(default_factory=set)
+    apps: set[str] = field(default_factory=set)
+    groups: set[str] = field(default_factory=set)
+    hosts: set[str] = field(default_factory=set)
+
+
+def fault_scope(pgen, minute: int) -> Scope:
+    """그 분에 걸린 주입(`Scenario.covers`)의 범위. 대상 셀 · 핸드오버 쌍 · 대상 eNB(정지 · 소등 B) 의 셀과 그 주변 셀
+    (`Generator.near_cells` — 재배치 · 행사장이 기록을 옮겨 놓는 자리)"""
+    gen = pgen.gen
+    out = Scope()
+    idx_of = gen.cell_index
+    by_enb: dict[str, list[int]] = {}
+    for i, c in enumerate(gen.cells):
+        by_enb.setdefault(str(c.enb_id), []).append(i)
+    core: set[int] = set()
+    for sc in gen.scenarios:
+        if not sc.covers(minute):
+            continue
+        t = sc.target
+        for k in sc.active_cells(minute) or ():
+            if k in idx_of:
+                core.add(idx_of[k])
+            out.cells.add(k)
+        for a, b in t.cell_pairs or ():
+            for k in (a, b):
+                if k in idx_of:
+                    core.add(idx_of[k])
+                out.cells.add(k)
+        for e in (t.enb_id, t.shift_to):
+            if e is not None:
+                core.update(by_enb.get(str(e), ()))
+        if t.vendor_model:
+            out.models.add(tuple(t.vendor_model))
+        if t.app_id:
+            out.apps.add(str(t.app_id))
+        if t.app_group:
+            out.groups.add(str(t.app_group))
+        for h in (*(t.app_hosts or ()), t.domain):
+            if h:
+                out.hosts.add(str(h))
+    for i in list(core):
+        core.update(gen.near_cells(i))
+    out.cells.update(gen.cells[i].cell_key for i in core)
+    # 소등 B(`shift_to`)는 평소 셀 목록 밖이다(`PemdbGen.standby`) — 셀 키를 직접 넣는다
+    for c in getattr(pgen, "standby", None) or ():
+        if any(sc.covers(minute) and str(sc.target.shift_to) == str(c.enb_id) for sc in gen.scenarios):
+            out.cells.add(c.cell_key)
+    return out
+
+
+class Replicator:
+    """씨앗 한 분의 프레임을 K배로(머리말). ``stride`` 는 씨앗 순번의 상한보다 커야 한다 — 쌍둥이 순번이 씨앗 · 다른
+    쌍둥이와 겹치지 않는다. ``chunk`` 는 한 번에 펼칠 쌍둥이 수(최대 메모리)"""
+
+    def __init__(self, cells, k: int, stride: int, chunk: int = 4):
+        if k < 1:
+            raise RuntimeError(f"replicate_k 는 1 이상이다: {k}")
+        if (int(stride) + 10) * k >= _MSIN_MOD:
+            raise RuntimeError(f"쌍둥이 순번이 IMSI 8자리를 넘는다 — stride {stride:,} × K {k} ≥ 10^8")
+        # 걸음 끝자리를 1 로 — 10 의 배수 근처면 아핀 사상 뒤에도 쌍둥이 IMSI 끝자리가 씨앗과 같아 보인다
+        stride = int(stride) + (11 - int(stride) % 10) % 10
+        self.k, self.stride, self.chunk = int(k), stride, max(1, int(chunk))
+        self.scope = Scope()
+        rows = [(str(c.enb_id), str(c.cell_id), str(c.tac), str(c.adm_sgg_cd or "")) for c in cells]
+        # 셀 목록 순서에 기대지 않는다 — 정렬해 두면 셀 목록이 같은 한 재시작해도 쌍둥이가 같은 셀로 간다
+        geo = (pl.DataFrame(rows, schema=["ENB", "CELL", "TAC", "SGG"], orient="row").unique(["ENB", "CELL"], keep="first")
+               .sort("SGG", "ENB", "CELL")
+               .with_columns(pl.int_range(pl.len()).over("SGG").alias("i"), pl.len().over("SGG").alias("n")))
+        ks = pl.DataFrame({"k": list(range(1, self.k))}, schema={"k": pl.Int32})
+        cm = geo.join(ks, how="cross").with_columns(((pl.col("i") + pl.col("k") * _STEP) % pl.col("n")).alias("j"))
+        #: (eNB, 셀, k) → 쌍둥이 셀. 시군구를 모르는 셀(빈 코드)은 그 셀끼리 한 묶음이 되지 않게 제자리
+        self.cmap = (cm.join(geo.select("SGG", pl.col("i").alias("j"), pl.col("ENB").alias("ENB2"),
+                                        pl.col("CELL").alias("CELL2"), pl.col("TAC").alias("TAC2")), on=["SGG", "j"])
+                     .with_columns(pl.when(pl.col("SGG") == "").then(pl.col("ENB")).otherwise(pl.col("ENB2")).alias("ENB2"),
+                                   pl.when(pl.col("SGG") == "").then(pl.col("CELL")).otherwise(pl.col("CELL2")).alias("CELL2"),
+                                   pl.when(pl.col("SGG") == "").then(pl.col("TAC")).otherwise(pl.col("TAC2")).alias("TAC2"))
+                     .select("ENB", "CELL", "k", "ENB2", "CELL2", "TAC2"))
+        #: 쌍둥이 단말 후보 — 씨앗 C-Plane 에 나온 기종. 분마다 늘려 간다(처음 본 기종을 더한다)
+        self._devices: dict[tuple[str, str], str] = {}
+
+    # -- 분마다 ------------------------------------------------------------
+
+    def set_scope(self, scope: Scope) -> None:
+        self.scope = scope
+
+    def cplane(self, frame: pl.DataFrame) -> pl.DataFrame:
+        """K배 한 표 — 시험 · 비교용. 쓰는 길은 조각(`iter_cplane`)이다"""
+        return pl.concat(list(self.iter_cplane(frame)), how="vertical")
+
+    def uplane(self, series: str, frame: pl.DataFrame) -> pl.DataFrame:
+        return pl.concat(list(self.iter_uplane(series, frame)), how="vertical")
+
+    def iter_cplane(self, frame: pl.DataFrame):
+        """원본 한 조각 + 쌍둥이 묶음(`chunk`)마다 한 조각 — `raw_parquet.write_minute_parts` 가 차례로 쓴다. 쓰고 나면 그 조각은 놓는다"""
+        if self.k == 1 or not frame.height:
+            yield frame
+            return
+        for v, m in frame.select("VENDOR", "MODEL").unique().iter_rows():
+            if v and m and (v, m) not in self._devices:
+                self._devices[(v, m)] = tac_for(v, m)
+        yield from self._expand(frame, "lte_call", CPLANE_LOC, first=("FIRST_ENB_ID", "FIRST_CELL_ID"))
+
+    def iter_uplane(self, series: str, frame: pl.DataFrame):
+        if self.k == 1 or not frame.height:
+            yield frame
+            return
+        yield from self._expand(frame, series, UPLANE_LOC, first=("ENB_ID", "CELL_ID"))
+
+    # -- 안쪽 --------------------------------------------------------------
+
+    def _expand(self, frame: pl.DataFrame, series: str, locs, first: tuple[str, str]):
+        sc = self.scope
+        cols = frame.columns
+        key = lambda e, c: pl.concat_str([pl.col(e).cast(pl.String), pl.lit("-"), pl.col(c).cast(pl.String)])  # noqa: E731
+        stay = key(*first).is_in(list(sc.cells))
+        if "LAST_ENB_ID" in cols:
+            stay = stay | key("LAST_ENB_ID", "LAST_CELL_ID").is_in(list(sc.cells))
+        base = frame.with_columns(stay.fill_null(False).alias("_stay"), pl.int_range(pl.len()).alias("_row"))
+        apps = self._app_table(frame) if "APP_GROUP_CODE" in cols else None
+        dev = self._device_table() if "IMEI" in cols else None
+        yield frame
+        for lo in range(1, self.k, self.chunk):
+            ks = pl.DataFrame({"k": list(range(lo, min(self.k, lo + self.chunk)))}, schema={"k": pl.Int32})
+            x = base.join(ks, how="cross")
+            x = self._ids(x, dev)
+            x = self._cells(x, locs)
+            if apps is not None:
+                x = self._apps(x, apps)
+            if "SESSION_ID" in cols:
+                x = x.with_columns((pl.col("SESSION_ID") + pl.col("k").cast(pl.String).str.zfill(2)).alias("SESSION_ID"))
+            x = self._times(x, series)
+            yield x.select(cols)
+            del x
+
+    @staticmethod
+    def _h(salt: int) -> pl.Expr:
+        """(씨앗, k) 의 결정론 수 — 씨앗 순번(`_seed`)과 k 로만 정한다. polars `hash` 는 버전마다 달라질 수 있어 쓰지 않는다"""
+        return (pl.col("_seed") * 2_654_435_761 + pl.col("k").cast(pl.Int64) * 40_503 + salt * 97_531) % 2_147_483_647
+
+    def _ids(self, x: pl.DataFrame, dev: pl.DataFrame | None) -> pl.DataFrame:
+        plmn = pl.col("IMSI").str.slice(0, 7)
+        msin = pl.col("IMSI").str.slice(7, 8).cast(pl.Int64, strict=False)
+        seed = ((msin - _B) * _A_INV) % _MSIN_MOD
+        tw = pl.col("_tw")                                   # 쌍둥이 순번 = 씨앗 순번 + k × stride (아래 첫 with_columns)
+        imsi = plmn + ((tw * _A + _B) % _MSIN_MOD).cast(pl.String).str.zfill(8)
+        a7, b7 = _AFFINE_MDN
+        tail = ((tw % 10 ** 7) * a7 + b7) % 10 ** 7
+        jp = plmn.str.slice(0, 3).is_in(["440", "441"])
+        mdn = (pl.when(jp).then(pl.when((tw // (9 * 10 ** 7)) % 2 == 0).then(pl.lit("090")).otherwise(pl.lit("080"))
+                                + (1 + (tw // 10 ** 7) % 9).cast(pl.String))
+               .otherwise(pl.lit("010") + (2 + (tw // 10 ** 7) % 8).cast(pl.String))
+               + tail.cast(pl.String).str.zfill(7))
+        x = x.with_columns(seed.fill_null(pl.col("_row")).alias("_seed"),
+                           (seed + pl.col("k").cast(pl.Int64) * self.stride).alias("_tw"))
+        x = x.with_columns(self._h(1).alias("_h1"))
+        x = x.with_columns(pl.when(msin.is_null()).then(pl.col("IMSI")).otherwise(imsi).alias("IMSI"))
+        if "mdn" in x.columns:
+            x = x.with_columns(pl.when(msin.is_null()).then(pl.col("mdn")).otherwise(mdn).alias("mdn"))
+        if dev is not None and dev.height:
+            # 단말 — 대상 기종(주입)의 기록은 그대로, 다른 기록은 대상 기종이 아닌 후보에서(`_device_table`)
+            frozen = (pl.concat_str(["VENDOR", "MODEL"], separator="/").is_in([f"{v}/{m}" for v, m in self.scope.models])
+                      if self.scope.models else pl.lit(False))
+            # 기종을 모르는 기록(VENDOR · MODEL 빈 값 — 실측 분포에 있다)도 기종을 지어내지 않는다(`_fm`)
+            frozen = frozen | (pl.col("VENDOR").fill_null("") == "") | (pl.col("MODEL").fill_null("") == "")
+            x = (x.with_columns((pl.col("_h1") // 7 % dev.height).cast(pl.UInt32).alias("_d"), frozen.alias("_fm"))
+                 .join(dev, on="_d", how="left")
+                 # 기종을 그대로 두는 기록도 IMEI 는 쌍둥이 것(원래 IMEI 의 TAC) — 원본 IMEI 를 쓰면 한 단말을 여럿이 나눠 쓴다
+                 .with_columns(pl.when(pl.col("_fm")).then(pl.col("IMEI").str.slice(0, 8)).otherwise(pl.col("_TAC")).alias("_TAC")))
+            # SNR 은 6자리라 쌍둥이 순번(최대 수천만)을 다 담지 못한다 — 백만 단위 몫(q)마다 그 기종의 TAC 변형을 쓴다.
+            # 실제로도 인기 기종은 TAC 를 여럿 받는다. q = 0 이면 기종의 본래 TAC(`tac_for`)이고, (TAC, SNR) 이 쌍둥이마다 하나다
+            q = pl.col("_tw") // 10 ** 6
+            tac6 = pl.col("_TAC").str.slice(2, 6).cast(pl.Int64, strict=False)
+            tac = pl.col("_TAC").str.slice(0, 2) + ((tac6 + q * _TAC_STEP) % 10 ** 6).cast(pl.String).str.zfill(6)
+            snr = ((pl.col("_tw") % 10 ** 6) * _AFFINE[6][0] + _AFFINE[6][1]) % 10 ** 6
+            body = tac + snr.cast(pl.String).str.zfill(6)
+            keep = pl.col("_fm") | pl.col("_TAC").is_null()
+            x = x.with_columns(pl.when(tac6.is_null() | (pl.col("_TAC").str.len_chars() != 8)).then(pl.col("IMEI"))
+                               .otherwise(_luhn(body)).alias("IMEI"),
+                               pl.when(keep).then(pl.col("VENDOR")).otherwise(pl.col("_V")).alias("VENDOR"),
+                               pl.when(keep).then(pl.col("MODEL")).otherwise(pl.col("_M")).alias("MODEL"))
+        return x
+
+    def _device_table(self) -> pl.DataFrame:
+        bad = self.scope.models
+        rows = [(v, m, t) for (v, m), t in sorted(self._devices.items()) if (v, m) not in bad]
+        return (pl.DataFrame(rows, schema=["_V", "_M", "_TAC"], orient="row")
+                .with_row_index("_d").with_columns(pl.col("_d").cast(pl.UInt32)))
+
+    def _cells(self, x: pl.DataFrame, locs) -> pl.DataFrame:
+        for e, c, t in locs:
+            if e not in x.columns:
+                continue
+            m = self.cmap.rename({"ENB": e, "CELL": c, "ENB2": "_e2", "CELL2": "_c2", "TAC2": "_t2"})
+            x = x.with_columns(pl.col(e).cast(pl.String), pl.col(c).cast(pl.String))
+            x = x.join(m, on=[e, c, "k"], how="left")
+            # 장애 범위의 셀로는 옮겨 넣지도 않는다 — 들어오면 그 셀의 건수가 K배를 넘고 비율이 묽어진다
+            into = pl.concat_str([pl.col("_e2"), pl.lit("-"), pl.col("_c2")]).is_in(list(self.scope.cells)).fill_null(False)
+            move = ~pl.col("_stay") & pl.col("_e2").is_not_null() & ~into
+            sets = [pl.when(move).then(pl.col("_e2")).otherwise(pl.col(e)).alias(e),
+                    pl.when(move).then(pl.col("_c2")).otherwise(pl.col(c)).alias(c)]
+            if t and t in x.columns:
+                sets.append(pl.when(move).then(pl.col("_t2")).otherwise(pl.col(t)).alias(t))
+            x = x.with_columns(sets).drop("_e2", "_c2", "_t2")
+        return x
+
+    def _app_table(self, frame: pl.DataFrame) -> pl.DataFrame:
+        """그 계열에 나온 앱 — 앱마다 대표 행 하나의 앱 칸(`APP_COLS`). 대상 앱 · 대상 그룹은 후보에서 뺀다"""
+        sc = self.scope
+        have = [c for c in APP_COLS if c in frame.columns]
+        t = frame.filter(pl.col("APP_ID").is_not_null()).unique("APP_ID", keep="first").select("APP_GROUP_CODE", *have)
+        if sc.apps:
+            t = t.filter(~pl.col("APP_ID").is_in(list(sc.apps)))
+        if sc.groups:
+            t = t.filter(~pl.col("APP_GROUP_CODE").is_in(list(sc.groups)))
+        t = t.sort("APP_ID").with_columns(pl.int_range(pl.len()).over("APP_GROUP_CODE").alias("_ai"),
+                                         pl.len().over("APP_GROUP_CODE").alias("_an"))
+        return t.rename({c: f"_{c}" for c in have})
+
+    def _apps(self, x: pl.DataFrame, apps: pl.DataFrame) -> pl.DataFrame:
+        sc = self.scope
+        have = [c for c in APP_COLS if c in x.columns]
+        frozen = pl.col("APP_ID").is_in(list(sc.apps)) | pl.col("APP_GROUP_CODE").is_in(list(sc.groups))
+        for h in sc.hosts:
+            for c in ("HOST", "HOST_SITE", "QUERY_NAME", "CLIENT_HELLO_DOMAIN"):
+                if c in x.columns:
+                    frozen = frozen | pl.col(c).str.contains(h, literal=True).fill_null(False)
+        n = apps.select("APP_GROUP_CODE", "_an").unique()
+        x = (x.join(n, on="APP_GROUP_CODE", how="left")
+             .with_columns((self._h(2) % pl.col("_an").fill_null(1)).alias("_ai"), frozen.fill_null(False).alias("_fa"))
+             .join(apps.drop("_an"), on=["APP_GROUP_CODE", "_ai"], how="left"))
+        swap = ~pl.col("_fa") & pl.col("_APP_ID").is_not_null()
+        return x.with_columns([pl.when(swap).then(pl.col(f"_{c}")).otherwise(pl.col(c)).alias(c) for c in have])
+
+    def _times(self, x: pl.DataFrame, series: str) -> pl.DataFrame:
+        h = self._h(3)
+        sets = []
+        shift = (h % 20_000).cast(pl.Float64) / 1000.0 - 10.0          # ±10초
+        for c in EPOCH_COLS.get(series, ()):
+            if c not in x.columns:
+                continue
+            v = pl.col(c).cast(pl.Float64, strict=False)
+            nv = v + shift
+            if x.schema[c] == pl.String:
+                sets.append(pl.when(v.is_null() | (v <= 0)).then(pl.col(c)).otherwise(nv.round(6).cast(pl.String)).alias(c))
+            else:
+                sets.append(pl.when(v.is_null() | (v <= 0)).then(pl.col(c)).otherwise(nv.cast(x.schema[c])).alias(c))
+        f = (h // 20_000 % 1001).cast(pl.Float64) / 10_000.0 + 0.95      # 0.95 ~ 1.05
+        for c in JITTER_COLS:
+            if c not in x.columns:
+                continue
+            v = pl.col(c).cast(pl.Float64, strict=False)
+            nv = (v * f).round(0)
+            if x.schema[c] == pl.String:
+                sets.append(pl.when(v.is_null()).then(pl.col(c)).otherwise(nv.cast(pl.Int64).cast(pl.String)).alias(c))
+            else:
+                sets.append(pl.when(v.is_null()).then(pl.col(c)).otherwise(nv.cast(x.schema[c])).alias(c))
+        return x.with_columns(sets) if sets else x
+
+
+def _luhn(body: pl.Expr) -> pl.Expr:
+    """14자리 + Luhn 체크디지트(`identity.luhn_check_digit` 와 같은 셈)"""
+    total = pl.lit(0)
+    for pos in range(14):
+        d = body.str.slice(13 - pos, 1).cast(pl.Int32)
+        if pos % 2 == 0:
+            d = d * 2
+            d = pl.when(d > 9).then(d - 9).otherwise(d)
+        total = total + d
+    return body + ((10 - total % 10) % 10).cast(pl.String)

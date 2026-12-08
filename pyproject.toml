@@ -12,6 +12,8 @@ dependencies = [
     # U-Plane 원시 xDR 의 Parquet(zstd) 쓰기 — MySQL 을 거치지 않는다
     # (`datagen/uplane_parquet.py`). 읽는 쪽 graphio 도 polars 로 집계한다.
     "polars>=1.0",
+    # 복제기(`replicate`)가 K배 한 분을 쌍둥이 묶음마다 이어 쓴다(`raw_parquet.write_minute_parts`) — 한 표로 모으면 4GB
+    "pyarrow>=15",
     "pyyaml>=6.0",
     # 제어 UI(datagen.ui, 포트 8009) — 운영자 장애 주입 화면
     "fastapi>=0.110",

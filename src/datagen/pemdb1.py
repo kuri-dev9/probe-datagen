@@ -5102,6 +5102,8 @@ class PemdbWriter:
         #: C-Plane Parquet 루트. 같은 이유로 **없으면 `write_xdr` 이 멈춘다.**
         self.cplane_root = cplane_root
         self.cplane_retain_minutes = cplane_retain_minutes
+        #: 복제기(`replicate.Replicator`) — 있으면 쓰기 직전에 씨앗 한 분을 K배로. None 이면 그대로(기본)
+        self.replicator = None
         self.clamped = 0
         #: 숫자 컬럼에 온 빈 문자열을 NULL 로 바꾼 횟수. **조용히 바꾸지
         #: 않는다** — 실측 분포가 내는 "모름"이라 정상이지만, 갑자기 늘면
@@ -5174,7 +5176,11 @@ class PemdbWriter:
             # (`write_uplane` 과 같은 처리).
             pl.lit(ts).cast(pl.Datetime("us")).alias(CPLANE_SLOT)
         ).select(self.map.columns)
-        n = raw_parquet.write_minute(self.cplane_root, CPLANE_SERIES, ts, frame)
+        if self.replicator is not None:
+            # 복제 — 쌍둥이 묶음마다 조각으로 이어 쓴다(K배 표를 한 번에 모으지 않는다 · `write_minute_parts`)
+            n = raw_parquet.write_minute_parts(self.cplane_root, CPLANE_SERIES, ts, self.replicator.iter_cplane(frame))
+        else:
+            n = raw_parquet.write_minute(self.cplane_root, CPLANE_SERIES, ts, frame)
         # **쓴 뒤에 보존 정리를 돌린다** — 지우는 주체를 쓰는 쪽에 둔 것은
         # 그쪽이 "방금 어느 분을 썼는가"를 알기 때문이다(`write_uplane_all`
         # 과 같다). 기준은 벽시계가 아니라 디스크의 가장 늦은 분이다
@@ -5263,6 +5269,8 @@ class PemdbWriter:
             # 해상도가 달라지면 경계에서 어긋난다.
             pl.lit(ts).cast(pl.Datetime("us")).alias(UPLANE_SLOT)
         ).select(spec.columns)
+        if self.replicator is not None:
+            return raw_parquet.write_minute_parts(self.uplane_root, series, ts, self.replicator.iter_uplane(series, frame))
         return raw_parquet.write_minute(self.uplane_root, series, ts, frame)
 
     def write_uplane_all(self, ts: datetime, batches: dict[str, list[list[str]]],

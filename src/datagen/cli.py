@@ -1144,6 +1144,18 @@ def _daily_load(conn, ts: datetime, vo_sec: float, cells=None) -> int | None:
     return fid
 
 
+def _replicator(gen, pem: dict):
+    """설정 `pemdb1.replicate_k`(기본 1 = 꺼짐)로 복제기를 만든다. 쌍둥이 순번 걸음(stride)은 씨앗이 쓰는 순번의 상한 —
+    정식 풀 · 추가 가입자 · 숨은 SA 단말(`_make_sa_hidden`)을 넉넉히 덮는 3 × 정식 + 2 × 추가 상한이다"""
+    k = int(pem.get("replicate_k", 1) or 1)
+    if k <= 1:
+        return None
+    from . import replicate as R
+    stride = 3 * len(gen.gen.subs) + 2 * len(getattr(gen, "extra_subs", ()) or ())
+    print(f"  복제기 — K={k} · 쌍둥이 순번 걸음 {stride:,}", flush=True)
+    return R.Replicator(gen.gen.cells, k, stride, chunk=int(pem.get("replicate_chunk", 2)))
+
+
 def cmd_run(args) -> int:
     """상주 데몬 — **실시간 틱만.** 백필하지 않는다.
 
@@ -1315,6 +1327,8 @@ def cmd_run(args) -> int:
                                uplane_retain_minutes=up_keep,
                                cplane_root=cp_root,
                                cplane_retain_minutes=cp_keep)
+        # 복제기(2026-12-08 · `replicate` 머리말) — 씨앗 한 분을 쓰기 직전에 K배로. 1 이면 꺼짐(지금과 같다)
+        writer.replicator = _replicator(gen, pem)
 
         # **anchor 는 기동 시각이다.** fault 의 시간창이 여기서부터 센다.
         # 과거로 잡으면 이미 지난 장애가 되살아난다.
@@ -1530,6 +1544,10 @@ def cmd_run(args) -> int:
             # 파일이 보이면 그 분을 굽고 다시 굽지 않는다(graphio
             # `pipeline.run_tick` ③). U-Plane 이 뒤에 오면 그 틈에 구운 분의
             # U-Plane 이 영구히 빈다. 생성 순서(rng)는 그대로 두고 쓰기만 바꾼다.
+            if writer.replicator is not None:
+                # 그 분에 걸린 주입의 범위는 쌍둥이도 제자리다 — 장애가 범위 밖으로 번지지 않게(`replicate.fault_scope`)
+                from . import replicate as R
+                writer.replicator.set_scope(R.fault_scope(gen, minute_idx))
             un = writer.write_uplane_all(ts, up_rows, umaps)
             n = writer.write_xdr(ts, rows)
             # 그 1분만 집계한다. 구간 멱등이라 다시 돌려도 같은 값이다.

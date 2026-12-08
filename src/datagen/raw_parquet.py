@@ -154,6 +154,48 @@ def write_minute(root: Path, series: str, ts: datetime,
     return frame.height
 
 
+def write_minute_parts(root: Path, series: str, ts: datetime, frames) -> int:
+    """한 분을 **조각 여러 개로** 받아 한 파일에 이어 쓴다 — 복제기(`replicate`)가 쌍둥이 묶음마다 조각을 낸다(2026-12-08).
+
+    K배 표를 한 번에 모으면 K=20 에서 3.9GB 가 든다(표 자체는 0.6GB 인데 조각마다 계산 중간의 문자열 버퍼를 끌고
+    다닌다). pyarrow `ParquetWriter` 로 조각을 행 그룹으로 이어 쓰고 바로 놓으면 C-Plane K=20 이 0.8GB(묶음 1)다.
+    다른 길은 더 들었다(실측) — polars `sink_parquet` 은 스레드 수만큼 버퍼를 잡아 3.3~7GB, duckdb `COPY` 는 11~15초,
+    조각 파일을 다시 읽어 합치기는 4.7GB.
+
+    **경로 규칙 · 스키마 · 원자적 바꿔치기는 `write_minute` 과 같다** — 읽는 쪽(graphio `raw_parquet.scan` · 생성기
+    `aggregate_all`)은 바뀌지 않는다. pyarrow 가 없으면 예전처럼 한 표로 모아 `write_minute` 으로 쓴다(메모리만 더 든다)."""
+    try:
+        import pyarrow.parquet as pq
+    except ImportError:                       # 의존성이 아직 안 깔린 이미지 — 결과는 같고 메모리만 더 든다
+        got = [f for f in frames if f is not None]
+        return write_minute(root, series, ts, pl.concat(got, how="vertical")) if got else 0
+    path = minute_path(root, series, ts)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name[:-len(SUFFIX)] + TMP_SUFFIX)
+    writer = None
+    n = 0
+    try:
+        for f in frames:
+            if f is None or (not f.height and writer is not None):
+                continue
+            tb = f.to_arrow()
+            if writer is None:
+                writer = pq.ParquetWriter(tmp, tb.schema, compression="zstd")
+            writer.write_table(tb)
+            n += f.height
+            del f, tb
+        if writer is None:
+            return 0
+        writer.close()
+        writer = None
+        os.replace(tmp, path)
+        return n
+    finally:
+        if writer is not None:
+            writer.close()
+            tmp.unlink(missing_ok=True)
+
+
 # --------------------------------------------------------------------------
 # 보존 — 최근 N분치만 남긴다 (평면마다 다르다 · 머리말의 표)
 # --------------------------------------------------------------------------
