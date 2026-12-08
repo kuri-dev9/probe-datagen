@@ -855,7 +855,7 @@ function renderUnitWarn() {
 // 비율이 내려가 있으면 **슬롯이 안 늘어나는 이유가 그것**인데, 전에는 그걸
 // 화면에서 알 수 없어 데몬이 죽은 줄 알았다.
 let LAST_TICK_N = null;
-let LAST_TICK_K = 1, LAST_TICK_SEED = null;     // 직전 틱의 복제 배수 · 씨앗 합계(`/api/series` 점의 k · seed_total)
+let LAST_TICK_K = 1, LAST_TICK_SEED = null;     // 직전 틱의 복제 배수 · 복제 전 합계(`/api/series` 점의 k · seed_total)
 function renderBar(st) {
   const on = !!st.gen_enabled;
   // ── 상태등 — 세 가지 뜻 (2026-10-15 사람 지시) ──────────────────────
@@ -925,15 +925,15 @@ function renderBar(st) {
       holdOn ? T("판정 보류 중 (~{t})", {t: String(st.detect_hold_until).slice(11, 16)}) : "",
     ].filter(Boolean).join(" · ");
   }
-  // 복제 중이면 씨앗 × K = 실제 — 막대·직전 틱은 실제 건수다
+  // 복제 중이면 기본 × K = 실제 — 막대·직전 틱은 실제 건수다
   $("st-rate").textContent = !b.lte_call ? ""
     : REP_K > 1
-    ? T("(씨앗 {a} × {k} = {c} / {b} 호·분)", {a: (r.lte_call ?? 0).toLocaleString(), k: REP_K,
+    ? T("(기본 {a} × {k} = {c} / {b} 호·분)", {a: (r.lte_call ?? 0).toLocaleString(), k: REP_K,
         c: ((r.lte_call ?? 0) * REP_K).toLocaleString(), b: b.lte_call.toLocaleString()})
     : T("({a} / {b} 호·분)", {a: (r.lte_call ?? 0).toLocaleString(), b: b.lte_call.toLocaleString()});
   $("st-last-n").innerHTML =
     LAST_TICK_N == null ? "—" : esc(T("{n} 건", {n: LAST_TICK_N.toLocaleString()}))
-    + (LAST_TICK_K > 1 ? ` <small class="dim">${esc(T("(×{k} 복제 · 씨앗 {n} 건)", {k: LAST_TICK_K, n: (LAST_TICK_SEED ?? 0).toLocaleString()}))}</small>` : "");
+    + (LAST_TICK_K > 1 ? ` <small class="dim">${esc(T("(×{k} 복제 · 복제 전 {n} 건)", {k: LAST_TICK_K, n: (LAST_TICK_SEED ?? 0).toLocaleString()}))}</small>` : "");
 }
 
 async function poll() {
@@ -1015,7 +1015,7 @@ let HOW = null, FM_NOW = 0;
 const SCN_VOLS = [15, 50];
 let VOL_NOW = null;                    // /api/status 의 volume_pct
 //: 복제 배수(2026-12-08 사용자 「gen-ui 에 실제 복제된 크기로」) — 직전 틱이 실제로 쓴 배수(`status_api._last_k`). 1 = 꺼짐.
-//: 설정 칸의 분당 값(`rates`)은 씨앗이고 실제로 쓰는 양은 그 K배다 — 막대·직전 틱은 실제 건수라 목표선도 K배로 긋는다
+//: 설정 칸의 분당 값(`rates`)은 기본값이고 실제로 쓰는 양은 그 K배다 — 막대·직전 틱은 실제 건수라 목표선도 K배로 긋는다
 let REP_K = 1;
 const curVol = () => VOL_NOW == null ? 15 : (SCN_VOLS.includes(Math.round(VOL_NOW)) ? Math.round(VOL_NOW) : 15);
 // 장애 창에서 가면 그 장애 ID 도 싣는다 — 판정 전이면 시나리오 화면이 "이 장애는 아직 기록 없음"을 먼저 말한다
@@ -1890,7 +1890,7 @@ function chartHover(ev) {
           + `${(p.total||0).toLocaleString()}</b> ${T("건")}`
           + (p.total_bytes ? ` · ${fmtBytes(p.total_bytes)}` : "") + `</span></div>`;
     if (p.k > 1)
-      html += `<div class="dim">${esc(T("×{k} 복제 · 씨앗 {n} 건", {k: p.k, n: (p.seed_total ?? 0).toLocaleString()}))}</div>`;
+      html += `<div class="dim">${esc(T("×{k} 복제 · 복제 전 {n} 건", {k: p.k, n: (p.seed_total ?? 0).toLocaleString()}))}</div>`;
     if (p.faults && p.faults.length)
       html += `<div class="t-f">${T("이 분에 걸린 장애 {n}건", {n: p.faults.length})}</div>`
             + p.faults.map(faultLine).join("");
@@ -1984,10 +1984,10 @@ function renderApplied(pct) {
   $("rates").innerHTML = keys.map(k => {
     const base = BASE_RATES[k] || 0;
     const now = Math.max(0, Math.round(base * pct / 100));
-    // 복제 중이면 「씨앗 × K = 실제」 — 디스크에 쓰는 양은 실제 쪽이다. 기준(100%)은 씨앗 기준 그대로
+    // 복제 중이면 「기본 × K = 실제」 — 디스크에 쓰는 양은 실제 쪽이다. 기준(100%)은 기본 기준 그대로
     return `<div><label>${T("{k} (분당)", {k: esc(k)})}</label>
       <div style="font-variant-numeric:tabular-nums">
-        ${REP_K > 1 ? `<span class="dim" style="font-size:11px">${esc(T("씨앗 {a} × {k} =", {a: now.toLocaleString(), k: REP_K}))}</span> ` : ""}<b>${(now * REP_K).toLocaleString()}</b>
+        ${REP_K > 1 ? `<span class="dim" style="font-size:11px">${esc(T("기본 {a} × {k} =", {a: now.toLocaleString(), k: REP_K}))}</span> ` : ""}<b>${(now * REP_K).toLocaleString()}</b>
         <span class="dim" style="font-size:11px"> / ${base.toLocaleString()}</span>
       </div></div>`;
   }).join("");

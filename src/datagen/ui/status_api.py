@@ -112,7 +112,7 @@ def _gen_state() -> dict:
         conn.close()
     return {
         "gen_enabled": on,
-        # 복제 배수 — `rates` 는 씨앗(복제 전) 분당 목표이고 실제로 쓰는 양은 그 K배다(화면이 「씨앗 × K = 실제」로 적는다)
+        # 복제 배수 — `rates` 는 복제 전 기본값 분당 목표이고 실제로 쓰는 양은 그 K배다(화면이 「기본 × K = 실제」로 적는다)
         "replicate_k": k,
         "replicate_k_target": int(float(k_target)) if k_target else None,
         # 보류가 끝나는 데이터 분 — 마지막 슬롯이 이 분을 넘었으면 화면이 「보류 중」을 지운다
@@ -294,7 +294,7 @@ def api_series(hours: int = 3, date: str | None = None):
             "total": sum(series.values()),
             "faults": (tags.split(",") if tags else []),
         }
-        # 복제한 분(2026-12-08)이면 배수와 씨앗 합계를 함께 — 툴팁 · 직전 틱이 「×K · 씨앗 N」을 적는다. 막대 높이는 실제 건수다
+        # 복제한 분(2026-12-08)이면 배수와 복제 전 합계를 함께 — 툴팁 · 직전 틱이 「×K · 복제 전 N」을 적는다. 막대 높이는 실제 건수다
         kk = ((stat or {}).get("lte_call") or {}).get("k") if stat else None
         if kk and int(kk) > 1:
             point["k"] = int(kk)
@@ -453,7 +453,7 @@ def api_settings():
         **daily,
         "reassign": json.loads(over.get("reassign") or "{}" ),
         "base_rates": base,        # 100% 기준 (읽기 전용)
-        "rates": applied,          # 지금 씨앗 생성량 — 복제 중이면 실제로 쓰는 양은 × replicate_k
+        "rates": applied,          # 지금 기본 생성량 — 복제 중이면 실제로 쓰는 양은 × replicate_k
         "replicate_k": k,          # 직전 틱의 복제 배수(1 = 꺼짐 · `_last_k`)
         "enabled": str(over.get("enabled", "true")).lower() != "false",
         # ── 보존 — **시간 단위 한 값이다**(2026-10-15) ──────────────────
