@@ -1138,7 +1138,7 @@ KIND_SPECS: dict[str, dict] = {
     ),
     # 35번 — 업데이트 배포 서비스 하나로 대용량 내려받기가 전국에서 몰린다. 지역 편중이 없다
     "update_surge": dict(
-        title="앱 업데이트 배포 폭주",
+        title="앱 업데이트 배포 몰림",
         # 정답 코드 2026-11-20 — 「다른 앱은 정상」(사용자)이라 기지국 혼잡이 아니다. 「한 서비스 트래픽 몰림」(graphio
         # taxonomy 에 코드·KB 만 있다 · 룰·탐지 스펙은 아직 없다)
         truth_code="SERVICE_TRAFFIC_SURGE", truth_category="EXTERNAL",
@@ -1183,7 +1183,7 @@ KIND_SPECS: dict[str, dict] = {
     # 아래에서 재등록 폭주 → MME 과부하 → 인증 무응답 → IMS 실패가 시차(`STORM_STAGE_AT`)를 두고 번진다.
     # 결론은 graphio L2 모양 `STORM` 과 R-50 이 낸다. 10번(MME 단독 과부하)과는 ① 폭주(C-24)의 유무로 갈린다
     "signaling_storm": dict(
-        title="신호 폭주 (재접속 폭주)",
+        title="신호 급증 (재접속 몰림)",
         truth_code="SIGNALING_STORM", truth_category="CORE_CP",
         expect_rules=("R-50",), expect_geo="SCATTER",
         # 모양이 안 서면 10번과 같은 MME 과부하로 읽힌다 — 같은 코어 계층이라 허용 대안이다

@@ -61,9 +61,9 @@ KIND_LABELS = {
     "service_4xx": "특정 서비스 접속 거절 (HTTP 4xx)",
     "service_tls_fail": "특정 서비스 보안 연결 실패 (TLS)",
     "ipv6_path_fail": "IPv6 경로만 실패",
-    "update_surge": "앱 업데이트 배포 폭주",
+    "update_surge": "앱 업데이트 배포 몰림",
     # 36번 (2026-11-21) — 화면 이름은 아래 `KIND_SHOWN` 이 덮는다
-    "signaling_storm": "신호 폭주 (재접속 폭주)",
+    "signaling_storm": "신호 급증 (재접속 몰림)",
 }
 # 화면 이름으로 덮는다(2026-11-21 · 24개 정리 · 정본 `control.SCENARIO_ORDER`). 위 글자는 내부 이름으로 남기고,
 # 폐기 번호만 쓰는 kind 는 위 옛 이름 그대로다 — 과거 장애 기록을 보여 줄 때 쓴다
