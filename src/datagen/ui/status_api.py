@@ -55,6 +55,33 @@ def api_status():
     }
 
 
+def _last_k(conn) -> int:
+    """직전 틱의 복제 배수(`SERIES_STAT.lte_call.k` · 2026-12-08). 칸이 없으면(복제 끔 · 옛 행) 1 이다.
+
+    설정 파일(`pemdb1.replicate_k`)이 아니라 **gen 이 실제로 쓴 기록**을 본다 — gen-ui 는 설정을 기동 때 한 번 읽어
+    두므로, 파일을 고치고 gen 만 재시작하면 화면이 옛 배수를 말한다. 시각 키(`IX_CM_DATAGEN_HISTORY_SLOT`)로 한 행만 읽는다"""
+    with conn.cursor() as cur:
+        cur.execute(f"SELECT SERIES_STAT FROM {T_HISTORY} ORDER BY EVENT_TIME DESC LIMIT 1")
+        r = cur.fetchone()
+    stat = _stat_dict(r[0]) if r else None
+    try:
+        return max(1, int(((stat or {}).get("lte_call") or {}).get("k") or 1))
+    except (TypeError, ValueError):
+        return 1
+
+
+def _stat_dict(stat) -> dict | None:
+    """`SERIES_STAT` json 칸 → dict. 커넥터 설정에 따라 `str`·`bytes`·`dict` 중 하나로 온다(`api_series` 주석)"""
+    if isinstance(stat, (bytes, bytearray)):
+        stat = stat.decode("utf-8", "replace")
+    if isinstance(stat, str):
+        try:
+            stat = json.loads(stat)
+        except ValueError:
+            return None
+    return stat if isinstance(stat, dict) else None
+
+
 def _gen_state() -> dict:
     """지금 생성이 어떤 상태인가 — 가동 여부 · 비율 · 실제 분당 건수.
 
@@ -77,10 +104,13 @@ def _gen_state() -> dict:
         di_d, vo_d = _clock_defaults()
         diurnal = str(get_config(conn, "diurnal", di_d)).lower() != "false"
         vo = float(get_config(conn, "virtual_offset_sec", vo_d) or 0)
+        k = _last_k(conn)
     finally:
         conn.close()
     return {
         "gen_enabled": on,
+        # 복제 배수 — `rates` 는 씨앗(복제 전) 분당 목표이고 실제로 쓰는 양은 그 K배다(화면이 「씨앗 × K = 실제」로 적는다)
+        "replicate_k": k,
         "blocked": blocked,
         "diurnal": diurnal,
         # 가상 시각 — 곡선 켬일 때만 뜻이 있다(끔이면 시간대를 안 본다)
@@ -258,6 +288,11 @@ def api_series(hours: int = 3, date: str | None = None):
             "total": sum(series.values()),
             "faults": (tags.split(",") if tags else []),
         }
+        # 복제한 분(2026-12-08)이면 배수와 씨앗 합계를 함께 — 툴팁 · 직전 틱이 「×K · 씨앗 N」을 적는다. 막대 높이는 실제 건수다
+        kk = ((stat or {}).get("lte_call") or {}).get("k") if stat else None
+        if kk and int(kk) > 1:
+            point["k"] = int(kk)
+            point["seed_total"] = sum(int((v or {}).get("seed", (v or {}).get("n")) or 0) for v in stat.values())
         if stat:
             # 바이트가 있는 계열만 싣는다. C-Plane 은 페이로드가 없어 키가
             # 아예 없고, 화면은 그 계열에 크기를 표시하지 않는다.
@@ -377,6 +412,7 @@ def api_settings():
                 over[k] = v
         cells_list = _cells(conn)
         daily = _daily_view(conn)
+        k = _last_k(conn)
     finally:
         conn.close()
     pct = float(over.get("volume_pct", pct_default))
@@ -408,7 +444,8 @@ def api_settings():
         **daily,
         "reassign": json.loads(over.get("reassign") or "{}" ),
         "base_rates": base,        # 100% 기준 (읽기 전용)
-        "rates": applied,          # 지금 실제 생성량
+        "rates": applied,          # 지금 씨앗 생성량 — 복제 중이면 실제로 쓰는 양은 × replicate_k
+        "replicate_k": k,          # 직전 틱의 복제 배수(1 = 꺼짐 · `_last_k`)
         "enabled": str(over.get("enabled", "true")).lower() != "false",
         # ── 보존 — **시간 단위 한 값이다**(2026-10-15) ──────────────────
         # 전에는 일 단위였고, 그 값은 **일 파티션에만** 걸렸다(원시는 코드

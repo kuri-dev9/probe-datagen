@@ -31,7 +31,10 @@
       // 멈춘 것을 정상으로 읽는 쪽이 가장 위험하다 — 3분 넘으면 노랗게
       g('gp-slot').style.color=age!=null&&age>3 ? '#d8a22a' : '';
       g('gp-slot').title=age==null ? '' : T('({n}분 전)',{n:age});
-      g('gp-pct').textContent=st.volume_pct==null ? '—' : Math.round(st.volume_pct)+'%';
+      // 복제 중이면 배수를 붙인다(2026-12-08) — 「오늘 생성」은 복제한 뒤 실제 건수라 75% 만 보면 양이 맞지 않는다
+      const rk=Math.max(1,Number(st.replicate_k)||1);
+      g('gp-pct').textContent=st.volume_pct==null ? '—' : Math.round(st.volume_pct)+'%'+(rk>1?' ×'+rk:'');
+      g('gp-pct').title=rk>1 ? T('×{k} 복제 · 씨앗 {a} × {k} = {c} 호·분',{k:rk,a:Number((st.rates||{}).lte_call||0).toLocaleString(),c:(Number((st.rates||{}).lte_call||0)*rk).toLocaleString()}) : '';
       g('gp-act').textContent=act;
       g('gp-act').style.color=act ? '#e5534b' : '';
     }catch(e){ g('gp-gen-t').textContent=T('서버 응답 없음'); g('gp-dot').style.background='#e5534b'; }

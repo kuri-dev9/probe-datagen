@@ -1556,7 +1556,9 @@ def cmd_run(args) -> int:
             # 이력이 쌓여 제어 화면이 생성량을 2배·3배로 보고한다.
             control.record_tick(
                 conn, ts, n, ",".join(str(f["fault_id"]) for f in active),
-                series_stat=P.series_stat(rows, up_rows, getattr(gen, "last_extra_n", None)))
+                series_stat=P.series_stat(rows, up_rows, getattr(gen, "last_extra_n", None),
+                                          k=writer.replicator.k if writer.replicator is not None else 1,
+                                          written={"lte_call": n, **un}))
             # 하한 꼬리 상태를 화면에 알린다(`PemdbGen.floor_tail_until`). 바뀔
             # 때만 쓴다 — 기동 직후 첫 틱은 반드시 쓴다(재시작으로 꼬리가
             # 사라졌다는 사실까지 덮어야 한다)

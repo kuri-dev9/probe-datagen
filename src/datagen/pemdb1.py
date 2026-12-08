@@ -2007,13 +2007,21 @@ _BYTE_FIELDS = ("Traffic_Delta_Uplink_PayloadSize",
 _BYTE_IDX: dict[str, tuple[int, ...]] = {}
 
 
-def series_stat(lte_rows: list, uplane_rows: dict[str, list], extra_n: int | None = None) -> dict:
+def series_stat(lte_rows: list, uplane_rows: dict[str, list], extra_n: int | None = None,
+                k: int = 1, written: dict[str, int] | None = None) -> dict:
     """계열별 ``{n, bytes}`` — `CM_DATAGEN_HISTORY.SERIES_STAT` 에 들어간다.
 
     C-Plane(`lte_call`)은 건수만 센다. 시그널링 기록이라 페이로드 바이트가
     없다 — 0 으로 적지 않고 **키 자체를 두지 않는다**(불변규칙 17: 모름을
     0으로 적지 않는다). 화면은 그 계열에 바이트를 표시하지 않는다.
+
+    **복제 중이면(`k` > 1) `n` 은 실제로 쓴 건수다**(2026-12-08 사용자 「gen-ui 에 실제 복제된 크기로」). 씨앗 행으로 세면
+    화면이 디스크에 쓴 양의 K분의 1을 말한다. 실제 건수는 쓰기가 돌려준 값(`written`)이고, 씨앗 건수(`seed`)와 배수(`k`)를
+    함께 남겨 화면이 「×K · 씨앗 N」을 적게 한다. 추가 몫·바이트는 씨앗 × K 다 — 쌍둥이는 정확히 K벌이고(장애 범위도 옮기지
+    않을 뿐 복제한다 · `replicate` 머리말) 페이로드 크기는 흔들지 않는다(`replicate.JITTER_COLS` 밖).
     """
+    k = max(1, int(k or 1))
+    written = written or {}
     out: dict[str, dict] = {"lte_call": {"n": len(lte_rows)}}
     # 추가 가입자 TAU 몫(2026-11-23 사용자 「분리 표기」) — `n` 에 **포함된** 건수다. 화면이 기본 몫과 나눠 그린다.
     # 모르면(옛 경로·배치) 키를 두지 않는다 — 0 으로 적으면 「추가 몫 없음」으로 읽힌다(불변규칙 17)
@@ -2035,6 +2043,15 @@ def series_stat(lte_rows: list, uplane_rows: dict[str, list], extra_n: int | Non
                     except (TypeError, ValueError):
                         pass        # 생성값이 비정상이면 그 행만 건너뛴다
         out[series] = {"n": len(rows), "bytes": total}
+    if k > 1:
+        for series, v in out.items():
+            seed = v["n"]
+            v["n"] = int(written.get(series, seed * k))
+            v["seed"], v["k"] = seed, k
+            if "bytes" in v:
+                v["bytes"] *= k
+            if "extra" in v:
+                v["extra"] *= k
     return out
 
 
