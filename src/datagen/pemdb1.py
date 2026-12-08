@@ -2008,7 +2008,7 @@ _BYTE_IDX: dict[str, tuple[int, ...]] = {}
 
 
 def series_stat(lte_rows: list, uplane_rows: dict[str, list], extra_n: int | None = None,
-                k: int = 1, written: dict[str, int] | None = None) -> dict:
+                k: int = 1, written: dict[str, int] | None = None, hold: bool = False) -> dict:
     """계열별 ``{n, bytes}`` — `CM_DATAGEN_HISTORY.SERIES_STAT` 에 들어간다.
 
     C-Plane(`lte_call`)은 건수만 센다. 시그널링 기록이라 페이로드 바이트가
@@ -2023,6 +2023,10 @@ def series_stat(lte_rows: list, uplane_rows: dict[str, list], extra_n: int | Non
     k = max(1, int(k or 1))
     written = written or {}
     out: dict[str, dict] = {"lte_call": {"n": len(lte_rows)}}
+    # **판정 보류 분**(2026-12-08 · `cli._scale_state`) — 생성량을 바꾼 분부터 보류 끝까지 `lte_call.hold = 1`. graphio corr 이
+    # 이 분을 「통계만」으로 돈다. 보류가 아닌 분에는 키를 두지 않는다(옛 행과 같은 모양)
+    if hold:
+        out["lte_call"]["hold"] = 1
     # 추가 가입자 TAU 몫(2026-11-23 사용자 「분리 표기」) — `n` 에 **포함된** 건수다. 화면이 기본 몫과 나눠 그린다.
     # 모르면(옛 경로·배치) 키를 두지 않는다 — 0 으로 적으면 「추가 몫 없음」으로 읽힌다(불변규칙 17)
     if extra_n is not None:
@@ -5193,7 +5197,7 @@ class PemdbWriter:
             # (`write_uplane` 과 같은 처리).
             pl.lit(ts).cast(pl.Datetime("us")).alias(CPLANE_SLOT)
         ).select(self.map.columns)
-        if self.replicator is not None:
+        if self.replicator is not None and self.replicator.k > 1:
             # 복제 — 쌍둥이 묶음마다 조각으로 이어 쓴다(K배 표를 한 번에 모으지 않는다 · `write_minute_parts`)
             n = raw_parquet.write_minute_parts(self.cplane_root, CPLANE_SERIES, ts, self.replicator.iter_cplane(frame))
         else:
@@ -5286,7 +5290,7 @@ class PemdbWriter:
             # 해상도가 달라지면 경계에서 어긋난다.
             pl.lit(ts).cast(pl.Datetime("us")).alias(UPLANE_SLOT)
         ).select(spec.columns)
-        if self.replicator is not None:
+        if self.replicator is not None and self.replicator.k > 1:
             return raw_parquet.write_minute_parts(self.uplane_root, series, ts, self.replicator.iter_uplane(series, frame))
         return raw_parquet.write_minute(self.uplane_root, series, ts, frame)
 

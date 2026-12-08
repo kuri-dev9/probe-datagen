@@ -387,6 +387,39 @@
              oninput="document.getElementById('extra-label').textContent=Number(this.value).toLocaleString(); extraRep(Number(this.value))"
              onchange="saveExtra(Number(this.value))">
     </div>
+    <!-- 생성 규모 바꾸기(2026-12-08 사용자 「배수도 설정값처럼 · 몇 분에 걸쳐 오르거나 · 바로 올리면 장애 감지를 끌 수 있게」).
+         값은 `CM_DATAGEN_CONFIG` 에 저장되고 gen 이 매 분 읽는다(`cli._ScaleState`) — 재시작이 필요 없다 -->
+    <div style="margin-top:14px">
+      <label class="dim" style="font-size:12px; flex-direction:row; align-items:baseline; gap:4px; flex-wrap:wrap">복제 배수
+        <b id="repk-label" style="color:var(--fg)">—</b>
+        <span id="repk-now" class="dim"></span>
+        <span id="repk-msg" class="dim" style="margin-left:8px"></span>
+      </label>
+      <input id="repk" type="range" min="1" max="25" step="1" value="1"
+             style="width:100%; margin:6px 0"
+             oninput="document.getElementById('repk-label').textContent='×'+this.value"
+             onchange="saveScale({replicate_k: Number(this.value)}, 'repk-msg')">
+      <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:center; font-size:12px">
+        <label class="dim" style="flex-direction:row; align-items:center; gap:6px">바꾸는 방식
+          <select id="ramp" onchange="saveScale({replicate_ramp_min: Number(this.value)}, 'repk-msg')">
+            <option value="0">바로 (다음 분)</option>
+            <option value="5">서서히 · 5분</option>
+            <option value="10">서서히 · 10분</option>
+            <option value="20">서서히 · 20분</option>
+            <option value="30">서서히 · 30분</option>
+          </select>
+        </label>
+        <label class="dim" style="flex-direction:row; align-items:center; gap:6px">
+          <input id="hold-on" type="checkbox" onchange="saveScale({detect_hold_on: this.checked}, 'repk-msg')">
+          바꿀 때 판정 보류
+          <input id="hold-min" type="number" min="1" max="120" step="1" style="width:56px"
+                 onchange="saveScale({detect_hold_min: Number(this.value)}, 'repk-msg')"> 분
+        </label>
+      </div>
+      <div class="dim" style="font-size:11px; margin-top:4px">
+        판정 보류를 켜면 배수 · 생성량 · 추가 가입자를 바꾼 분부터 마지막 변경 뒤 이 시간까지 분석(corr)이 1분 통계만 만들고 장애 탐지 · 분석은 쉽니다. 평소와 비교하는 판정이 바뀐 규모를 장애로 읽지 않게 하려는 것입니다.
+      </div>
+    </div>
     <!-- ── 시간대 곡선 ─────────────────────────────────────────────────
          **원래부터 켜져 있었다.** 빠진 기능이 아니고, 스위치가 없어서 켜고
          끌 수 없었을 뿐이다. 눈에 안 띄는 이유는 진폭이다 — 호 수에 걸리는
@@ -882,6 +915,16 @@ function renderBar(st) {
   const kNow = Math.max(1, Number(st.replicate_k) || 1);
   if (kNow !== REP_K) { REP_K = kNow; if (BASE_RATES && Object.keys(BASE_RATES).length) renderApplied(Number($("pct").value)); extraRep(Number($("extra").value)); }
   if (BLOCKABLE.length) renderBlocked();
+  // 규모 바꾸기 진행 · 판정 보류(2026-12-08 · gen 이 쓰는 상태) — 보류 끝 분이 마지막 슬롯보다 뒤면 아직 보류 중이다
+  const kT = st.replicate_k_target;
+  const holdOn = st.detect_hold_until && st.last_slot
+    && String(st.detect_hold_until).replace(" ", "T") >= String(st.last_slot).replace(" ", "T");
+  if ($("repk-now")) {
+    $("repk-now").textContent = [
+      kT && kT !== REP_K ? T("지금 ×{a} → 목표 ×{b}", {a: REP_K, b: kT}) : "",
+      holdOn ? T("판정 보류 중 (~{t})", {t: String(st.detect_hold_until).slice(11, 16)}) : "",
+    ].filter(Boolean).join(" · ");
+  }
   // 복제 중이면 씨앗 × K = 실제 — 막대·직전 틱은 실제 건수다
   $("st-rate").textContent = !b.lte_call ? ""
     : REP_K > 1
@@ -1952,6 +1995,16 @@ function renderApplied(pct) {
 function renderSettings(d) {
   BASE_RATES = d.base_rates || {};
   REP_K = Math.max(1, Number(d.replicate_k) || 1);
+  // 생성 규모 칸 — 목표 배수(저장값)를 막대에, 지금 배수는 상태 폴링(`renderBar`)이 옆에 적는다
+  if ($("repk")) {
+    $("repk").max = d.replicate_k_max || 25;
+    $("repk").value = d.replicate_k_target ?? REP_K;
+    $("repk-label").textContent = "×" + (d.replicate_k_target ?? REP_K);
+    $("ramp").value = String(d.replicate_ramp_min ?? 0);
+    if ($("ramp").value === "") $("ramp").value = "0";
+    $("hold-on").checked = d.detect_hold_on !== false;
+    $("hold-min").value = d.detect_hold_min ?? 10;
+  }
   const pct = Number(d.volume_pct ?? 100);
   $("pct").value = pct;
   $("pct-label").textContent = pct;
@@ -2315,6 +2368,22 @@ async function savePct(v) {
     const r = await fetch("/api/settings", { method:"POST",
       headers:{"content-type":"application/json"},
       body: JSON.stringify({ volume_pct: v }) });
+    const j = await r.json().catch(() => ({}));
+    el.textContent = r.ok ? T("저장됨 — 다음 틱부터") : (T("실패 — ") + (j.detail || r.status));
+    el.style.color = r.ok ? "" : "var(--red)";
+  } catch (e) {
+    el.textContent = T("실패 — ") + e;
+    el.style.color = "var(--red)";
+  }
+  setTimeout(() => { el.textContent = ""; el.style.color = ""; }, 4000);
+}
+
+// 생성 규모 칸(배수 · 바꾸는 방식 · 판정 보류) — `savePct` 와 같다(바꾼 키만 보낸다)
+async function saveScale(body, msgId) {
+  const el = $(msgId);
+  try {
+    const r = await fetch("/api/settings", { method:"POST",
+      headers:{"content-type":"application/json"}, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
     el.textContent = r.ok ? T("저장됨 — 다음 틱부터") : (T("실패 — ") + (j.detail || r.status));
     el.style.color = r.ok ? "" : "var(--red)";

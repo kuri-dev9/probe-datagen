@@ -188,6 +188,24 @@ class Replicator:
                      .select("ENB", "CELL", "k", "ENB2", "CELL2", "TAC2"))
         return True
 
+    def set_k(self, k: int) -> bool:
+        """배수를 실행 중에 바꾼다(2026-12-08 사용자 「gen-ui 에 설정값으로 · 재시작 없이」). 바뀌었으면 True.
+
+        쌍둥이 ``k`` 의 값은 (씨앗, k) 로만 정해지므로 배수를 바꿔도 남는 쌍둥이는 같은 사람 · 같은 셀이다 —
+        늘리면 뒤에 새 쌍둥이가 붙고 줄이면 뒤 쌍둥이가 빠진다. 셀 대응(`cmap`)은 k 범위가 달라져 다시 만든다.
+        IMSI 8자리를 넘는 배수는 받지 않는다(생성자와 같은 검사)"""
+        k = int(k)
+        if k < 1:
+            raise RuntimeError(f"replicate_k 는 1 이상이다: {k}")
+        if (self.stride + 10) * k >= _MSIN_MOD:
+            raise RuntimeError(f"쌍둥이 순번이 IMSI 8자리를 넘는다 — stride {self.stride:,} × K {k} ≥ 10^8")
+        if k == self.k:
+            return False
+        self.k = k
+        self._sig = None
+        self.refresh()
+        return True
+
     # -- 분마다 ------------------------------------------------------------
 
     def set_scope(self, scope: Scope) -> None:

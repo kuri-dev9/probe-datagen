@@ -1144,17 +1144,96 @@ def _daily_load(conn, ts: datetime, vo_sec: float, cells=None) -> int | None:
     return fid
 
 
-def _replicator(gen, pem: dict):
-    """설정 `pemdb1.replicate_k`(기본 1 = 꺼짐)로 복제기를 만든다. 쌍둥이 순번 걸음(stride)은 씨앗이 쓰는 순번의 상한 —
+#: 화면에서 고를 수 있는 배수 상한 — 서버 분당 4만 호 × 25 ≈ 100만(사용자 목표 · 12-08). 생성기 자체 한도는 IMSI 8자리다
+REPLICATE_K_MAX = 25
+
+
+def _replicator(gen, pem: dict, k: int):
+    """복제기를 만든다 — **배수 1 이어도 만든다**(2026-12-08 · 화면에서 재시작 없이 바꾸려고). 1 이면 쓰기가 복제 경로를 타지
+    않는다(`PemdbWriter.write_*` 가 ``k > 1`` 일 때만). 쌍둥이 순번 걸음(stride)은 씨앗이 쓰는 순번의 상한 —
     정식 풀 · 추가 가입자 · 숨은 SA 단말(`_make_sa_hidden`)을 넉넉히 덮는 3 × 정식 + 2 × 추가 상한이다"""
-    k = int(pem.get("replicate_k", 1) or 1)
-    if k <= 1:
-        return None
     from . import replicate as R
     stride = 3 * len(gen.gen.subs) + 2 * len(getattr(gen, "extra_subs", ()) or ())
     print(f"  복제기 — K={k} · 쌍둥이 순번 걸음 {stride:,}", flush=True)
     # NR 가능 여부(eNB 고정)를 묶음 열쇠에 넣는다 — 안 넣으면 NR 불가 eNB 의 5G 기록이 NR 가능 셀로 가 N-02 가 흔들린다(`replicate` 머리말)
     return R.Replicator(gen.gen.cells, k, stride, chunk=int(pem.get("replicate_chunk", 2)), nr_on=gen._nr_on)
+
+
+class _ScaleState:
+    """생성 규모 바꾸기 — 배수 **서서히/바로** 와 **판정 보류** 신호(2026-12-08 사용자 「급격히 바꾸지 말고 몇 분에 걸쳐 · 아니면
+    장애 감지를 끌 수 있게 · 안정적으로 오르락내리락」).
+
+    설정은 모두 `CM_DATAGEN_CONFIG`(gen-ui 가 쓰는 KV · 새 표 · 새 칸 없음)에서 매 분 읽는다 —
+
+    | 키 | 뜻 |
+    | --- | --- |
+    | `replicate_k` | 목표 배수(1~`REPLICATE_K_MAX`). 없으면 설정 파일 `pemdb1.replicate_k` |
+    | `replicate_ramp_min` | 목표까지 걸리는 분. 0 = 다음 분에 바로 |
+    | `detect_hold_on` · `detect_hold_min` | 규모가 바뀐 분부터 **마지막 변경 + N분**까지 판정 보류(기본 켬 · 10) |
+
+    gen 이 쓰는 상태 — graphio corr 이 읽는다:
+
+    * `CM_DATAGEN_CONFIG.detect_hold_until` — 보류가 끝나는 **데이터 분**(`YYYY-MM-DD HH:MM:SS` · 그 분까지 보류). 빈 값이면 없음
+    * `CM_DATAGEN_CONFIG.replicate_k_now` — 지금 쓰는 배수(서서히 오르는 중이면 중간값)
+    * `CM_DATAGEN_HISTORY.SERIES_STAT.lte_call.hold = 1` — 보류 분마다(분 단위 기록 · `pemdb1.series_stat`)
+
+    배수뿐 아니라 **생성량 %·추가 가입자를 바꾼 분**도 규모 변경으로 친다 — 호 수가 갑자기 바뀌는 것은 같다(상대 판정의
+    「직전 평소」가 깨진다). 그 둘은 서서히 바꾸지 않는다(화면 막대가 이미 그 값을 저장한다)."""
+
+    def __init__(self, k0: int):
+        self.k_now = k0
+        self.target = k0
+        self.ramp_from = k0
+        self.ramp_t0: datetime | None = None
+        self.ramp_min = 0
+        self.hold_until: datetime | None = None
+
+    def step(self, conn, ts: datetime, k_default: int, scale_key: tuple) -> tuple[int, bool]:
+        """이 분의 배수와 보류 여부. ``scale_key`` 는 생성량 %·추가 가입자 — 바뀌면 보류만 건다"""
+        try:
+            target = int(float(control.get_config(conn, "replicate_k", str(k_default))))
+        except (TypeError, ValueError):
+            target = self.target
+        target = max(1, min(REPLICATE_K_MAX, target))
+        try:
+            ramp = max(0, int(float(control.get_config(conn, "replicate_ramp_min", "0") or 0)))
+        except (TypeError, ValueError):
+            ramp = 0
+        hold_on = str(control.get_config(conn, "detect_hold_on", "true")).lower() != "false"
+        try:
+            hold_min = max(0, int(float(control.get_config(conn, "detect_hold_min", "10") or 10)))
+        except (TypeError, ValueError):
+            hold_min = 10
+        if target != self.target:
+            # 목표가 바뀌면 지금 값에서 새로 출발한다(오르던 중에 내리라고 해도 튀지 않는다)
+            self.ramp_from, self.ramp_t0, self.ramp_min, self.target = self.k_now, ts, ramp, target
+        if self.k_now != self.target:
+            if self.ramp_min <= 0 or self.ramp_t0 is None:
+                k = self.target
+            else:
+                # 분마다 고르게 — 정수 배수라 반올림한다. ramp 분째에 목표에 닿는다
+                done = (ts - self.ramp_t0).total_seconds() / 60 + 1
+                frac = min(1.0, done / self.ramp_min)
+                k = round(self.ramp_from + (self.target - self.ramp_from) * frac)
+        else:
+            k = self.k_now
+        changed = k != self.k_now or scale_key != getattr(self, "_scale_key", scale_key)
+        self._scale_key = scale_key
+        self.k_now = k
+        if changed and hold_on and hold_min > 0:
+            until = ts + timedelta(minutes=hold_min)
+            if self.hold_until is None or until > self.hold_until:
+                self.hold_until = until
+        hold = self.hold_until is not None and ts <= self.hold_until
+        return k, hold
+
+    def publish(self, conn) -> None:
+        """상태를 설정 저장소에 쓴다 — 바뀐 것만(매 분 쓰지 않는다)"""
+        now = (str(self.k_now), self.hold_until.strftime("%Y-%m-%d %H:%M:%S") if self.hold_until else "")
+        if now != getattr(self, "_published", None):
+            control.set_config(conn, "replicate_k_now", now[0])
+            control.set_config(conn, "detect_hold_until", now[1])
+            self._published = now
 
 
 def cmd_run(args) -> int:
@@ -1328,8 +1407,15 @@ def cmd_run(args) -> int:
                                uplane_retain_minutes=up_keep,
                                cplane_root=cp_root,
                                cplane_retain_minutes=cp_keep)
-        # 복제기(2026-12-08 · `replicate` 머리말) — 씨앗 한 분을 쓰기 직전에 K배로. 1 이면 꺼짐(지금과 같다)
-        writer.replicator = _replicator(gen, pem)
+        # 복제기(2026-12-08 · `replicate` 머리말) — 씨앗 한 분을 쓰기 직전에 K배로. 1 이면 꺼짐(지금과 같다).
+        # 배수는 화면 저장값(`CM_DATAGEN_CONFIG.replicate_k`)이 이기고, 없으면 설정 파일 값이다 — 생성량 % 와 같은 길
+        k_default = max(1, min(REPLICATE_K_MAX, int(pem.get("replicate_k", 1) or 1)))
+        try:
+            k0 = max(1, min(REPLICATE_K_MAX, int(float(control.get_config(conn, "replicate_k", str(k_default))))))
+        except (TypeError, ValueError):
+            k0 = k_default
+        writer.replicator = _replicator(gen, pem, k0)
+        scale = _ScaleState(k0)
 
         # **anchor 는 기동 시각이다.** fault 의 시간창이 여기서부터 센다.
         # 과거로 잡으면 이미 지난 장애가 되살아난다.
@@ -1545,7 +1631,17 @@ def cmd_run(args) -> int:
             # 파일이 보이면 그 분을 굽고 다시 굽지 않는다(graphio
             # `pipeline.run_tick` ③). U-Plane 이 뒤에 오면 그 틈에 구운 분의
             # U-Plane 이 영구히 빈다. 생성 순서(rng)는 그대로 두고 쓰기만 바꾼다.
-            if writer.replicator is not None:
+            # 배수 · 판정 보류(`_ScaleState`) — 화면 값을 매 분 읽는다. 배수가 IMSI 한도를 넘으면 그대로 둔다
+            k_want, hold = scale.step(conn, ts, k_default, (pct_now, extra_now))
+            try:
+                if writer.replicator.set_k(k_want):
+                    print(f"[{ts:%H:%M}] 복제 배수 ×{k_want}"
+                          + (f" (목표 ×{scale.target})" if k_want != scale.target else ""), flush=True)
+            except RuntimeError as exc:
+                print(f"[{ts:%H:%M}] 복제 배수 ×{k_want} 못 바꿈 — {exc}", flush=True)
+                scale.k_now = scale.target = writer.replicator.k
+            _aside("규모 상태 기록", scale.publish, conn)
+            if writer.replicator.k > 1:
                 # 그 분에 걸린 주입의 범위는 쌍둥이도 제자리다 — 장애가 범위 밖으로 번지지 않게(`replicate.fault_scope`)
                 from . import replicate as R
                 writer.replicator.set_scope(R.fault_scope(gen, minute_idx))
@@ -1558,8 +1654,8 @@ def cmd_run(args) -> int:
             control.record_tick(
                 conn, ts, n, ",".join(str(f["fault_id"]) for f in active),
                 series_stat=P.series_stat(rows, up_rows, getattr(gen, "last_extra_n", None),
-                                          k=writer.replicator.k if writer.replicator is not None else 1,
-                                          written={"lte_call": n, **un}))
+                                          k=writer.replicator.k,
+                                          written={"lte_call": n, **un}, hold=hold))
             # 하한 꼬리 상태를 화면에 알린다(`PemdbGen.floor_tail_until`). 바뀔
             # 때만 쓴다 — 기동 직후 첫 틱은 반드시 쓴다(재시작으로 꼬리가
             # 사라졌다는 사실까지 덮어야 한다)

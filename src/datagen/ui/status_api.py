@@ -105,12 +105,18 @@ def _gen_state() -> dict:
         diurnal = str(get_config(conn, "diurnal", di_d)).lower() != "false"
         vo = float(get_config(conn, "virtual_offset_sec", vo_d) or 0)
         k = _last_k(conn)
+        # 규모 바꾸기 상태(gen 이 씀 · `cli._ScaleState.publish`) — 상단 「×3 → ×10 · 판정 보류 ~HH:MM」
+        k_target = get_config(conn, "replicate_k")
+        hold_until = get_config(conn, "detect_hold_until") or None
     finally:
         conn.close()
     return {
         "gen_enabled": on,
         # 복제 배수 — `rates` 는 씨앗(복제 전) 분당 목표이고 실제로 쓰는 양은 그 K배다(화면이 「씨앗 × K = 실제」로 적는다)
         "replicate_k": k,
+        "replicate_k_target": int(float(k_target)) if k_target else None,
+        # 보류가 끝나는 데이터 분 — 마지막 슬롯이 이 분을 넘었으면 화면이 「보류 중」을 지운다
+        "detect_hold_until": hold_until,
         "blocked": blocked,
         "diurnal": diurnal,
         # 가상 시각 — 곡선 켬일 때만 뜻이 있다(끔이면 시간대를 안 본다)
@@ -406,7 +412,7 @@ def api_settings():
         over = {}
         for k in ("enabled", "retention_hours", "retention_on",
                   "volume_pct", "reassign", "blocked", "diurnal", "virtual_offset_sec",
-                  "extra_lte_subs"):
+                  "extra_lte_subs", "replicate_k", "replicate_ramp_min", "detect_hold_on", "detect_hold_min"):
             v = get_config(conn, k)
             if v is not None:
                 over[k] = v
@@ -439,6 +445,9 @@ def api_settings():
         # 추가 가입자(lte_call 만) — 막대 범위와 지금 값. 상한은 설정이고 재시작해야 바뀐다(`_extra_range`)
         "extra_lte_subs": int(float(over.get("extra_lte_subs", _extra_range()[2]))),
         "extra_lte_range": list(_extra_range()[:2]),
+        # 생성 규모 바꾸기(2026-12-08 · `cli._ScaleState`) — 목표 배수 · 서서히(분) · 바꿀 때 판정 보류. 지금 배수와 보류 끝은
+        # gen 이 쓰는 상태(`/api/status` 가 매 폴링 싣는다)
+        **_scale_view(over),
         # 매일 같은 시각 부하 **묶음**(2026-11-21 · 망 조작) — 묶음마다 켜기·가상 시 목록·역들. 옛 스위치(`daily_load`)는
         # 내리지 않는다 — gen 이 더는 읽지 않는다(`cli._daily_load`)
         **daily,
@@ -583,11 +592,29 @@ def _daily_view(conn) -> dict:
 VOLUME_PCT_MAX = 200
 
 
+def _scale_view(over: dict) -> dict:
+    """화면 「생성 규모」 칸 — 저장값이 없으면 설정 파일(`pemdb1.replicate_k`) · 바로(0분) · 보류 켬 10분"""
+    from ..cli import REPLICATE_K_MAX
+    k_file = int(_pem_cfg().get("replicate_k", 1) or 1)
+    return {
+        "replicate_k_target": int(float(over.get("replicate_k", k_file))),
+        "replicate_k_max": REPLICATE_K_MAX,
+        "replicate_ramp_min": int(float(over.get("replicate_ramp_min", 0) or 0)),
+        "detect_hold_on": str(over.get("detect_hold_on", "true")).lower() != "false",
+        "detect_hold_min": int(float(over.get("detect_hold_min", 10) or 10)),
+    }
+
+
 class SettingsReq(BaseModel):
     #: 생성량 비율(%). 0~200(`VOLUME_PCT_MAX`). **이것이 정본이고 절대값은 유도값이다.**
     volume_pct: float | None = None
     #: 추가 가입자(명) — lte_call 만 만든다. 1만~`extra_lte_max`
     extra_lte_subs: int | None = None
+    #: 복제 배수 목표(1~`cli.REPLICATE_K_MAX`) · 목표까지 걸리는 분(0 = 바로) · 바꿀 때 판정 보류 켬/끔 · 보류 분(2026-12-08)
+    replicate_k: int | None = None
+    replicate_ramp_min: int | None = None
+    detect_hold_on: bool | None = None
+    detect_hold_min: int | None = None
     #: 매일 같은 시각 부하 묶음 — `[{"on", "hours": [8, 18], "targets": ["ST:…"]}]`. 통째로 보낸다(빈 목록이면 모두 지움).
     #: 옛 스위치(`daily_load`·`daily_load_at`)는 받지 않는다 — 묶음을 저장하면 끈다
     daily_lines: list[dict] | None = None
@@ -716,6 +743,24 @@ def api_set_settings(req: SettingsReq):
             if not lo <= n <= hi:
                 raise HTTPException(400, f"추가 가입자는 {lo:,}~{hi:,}명입니다: {n:,}")
             set_config(conn, "extra_lte_subs", str(n))
+        if req.replicate_k is not None:
+            from ..cli import REPLICATE_K_MAX
+            k = int(req.replicate_k)
+            if not 1 <= k <= REPLICATE_K_MAX:
+                raise HTTPException(400, f"복제 배수는 1~{REPLICATE_K_MAX} 입니다: {k}")
+            set_config(conn, "replicate_k", str(k))
+        if req.replicate_ramp_min is not None:
+            m = int(req.replicate_ramp_min)
+            if not 0 <= m <= 60:
+                raise HTTPException(400, f"바꾸는 시간은 0~60분입니다: {m}")
+            set_config(conn, "replicate_ramp_min", str(m))
+        if req.detect_hold_on is not None:
+            set_config(conn, "detect_hold_on", "true" if req.detect_hold_on else "false")
+        if req.detect_hold_min is not None:
+            m = int(req.detect_hold_min)
+            if not 1 <= m <= 120:
+                raise HTTPException(400, f"판정 보류는 1~120분입니다: {m}")
+            set_config(conn, "detect_hold_min", str(m))
         if req.daily_lines is not None:
             _save_daily_lines(conn, req.daily_lines)
         if req.enabled is not None:
