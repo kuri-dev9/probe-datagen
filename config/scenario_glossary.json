@@ -258,7 +258,7 @@
    "kind": "cause",
    "ko": {
     "s": "5G는 잡히는데 느림",
-    "l": "분류 5G · 신뢰도 상한 0.75 · net_mode 축 미구현 — 셀 처리율에서 추론합니다. 5G 가입자로 좁힌 비교(EV-19)가 서면 상한을 올립니다"
+    "l": "분류 5G · 신뢰도 상한 0.75 · net_mode 축 미구현 — 셀 Throughput에서 추론합니다. 5G 가입자로 좁힌 비교(EV-19)가 서면 상한을 올립니다"
    },
    "ja": {
     "s": "5G はつながるが遅い",
@@ -433,8 +433,8 @@
   "R-09": {
    "kind": "rule",
    "ko": {
-    "s": "down 재전송·지연 급증",
-    "l": "C-Plane 정상 + down 재전송/aRTT 급증, up 축 정상 → TRANSPORT_LOSS"
+    "s": "down Retransmission·지연 급증",
+    "l": "C-Plane 정상 + down Retransmission/aRTT 급증, up 축 정상 → TRANSPORT_LOSS"
    },
    "ja": {
     "s": "down 再送・遅延の急増",
@@ -444,8 +444,8 @@
   "R-09b": {
    "kind": "rule",
    "ko": {
-    "s": "up 재전송·지연 급증",
-    "l": "up 재전송/sRTT 급증, down 축 정상 + Domain 편중 → EXTERNAL_SERVER"
+    "s": "up Retransmission·지연 급증",
+    "l": "up Retransmission/sRTT 급증, down 축 정상 + Domain 편중 → EXTERNAL_SERVER"
    },
    "ja": {
     "s": "up 再送・遅延の急増",
@@ -456,7 +456,7 @@
    "kind": "rule",
    "ko": {
     "s": "단말 수신 창 닫힘 급증",
-    "l": "DnlinkWindowCloseCount 급증 + down 처리율 저하 + 양 축 RTT 정상 → UE_RECEIVE_LIMIT"
+    "l": "DnlinkWindowCloseCount 급증 + down Throughput 저하 + 양 축 RTT 정상 → UE_RECEIVE_LIMIT"
    },
    "ja": {
     "s": "端末受信ウィンドウ閉鎖の急増",
@@ -543,8 +543,8 @@
   "R-39": {
    "kind": "rule",
    "ko": {
-    "s": "SA 처리율만 하락",
-    "l": "SA 만 처리율 하락(EV-08d · LTE 유지) — 재료 없으면 down 처리율만 하락 (재전송·RTT 정상) + N-02 정상 + 부하 상승 → SA_QUALITY_LOW"
+    "s": "SA Throughput만 하락",
+    "l": "SA 만 Throughput 하락(EV-08d · LTE 유지) — 재료 없으면 down Throughput만 하락 (Retransmission·RTT 정상) + N-02 정상 + 부하 상승 → SA_QUALITY_LOW"
    },
    "ja": {
     "s": "SA スループットのみ低下",
@@ -577,7 +577,7 @@
    "kind": "rule",
    "ko": {
     "s": "전환 가입자만 정체",
-    "l": "전환 가입자만 정체 상승(Q-08 · EV-04g) — 재료 없으면 U-07 셀 급증 + 전환 발생 셀 + C-Plane·재전송 정상 → RAN_HO_INTERRUPTION"
+    "l": "전환 가입자만 정체 상승(Q-08 · EV-04g) — 재료 없으면 U-07 셀 급증 + 전환 발생 셀 + C-Plane·Retransmission 정상 → RAN_HO_INTERRUPTION"
    },
    "ja": {
     "s": "切替加入者のみ停滞",
@@ -763,7 +763,7 @@
   "U-12": {
    "kind": "kpi",
    "ko": {
-    "s": "down 재전송률",
+    "s": "down Retransmission Rate",
     "l": ""
    },
    "ja": {
@@ -774,7 +774,7 @@
   "U-15": {
    "kind": "kpi",
    "ko": {
-    "s": "down 처리율",
+    "s": "down Throughput",
     "l": ""
    },
    "ja": {

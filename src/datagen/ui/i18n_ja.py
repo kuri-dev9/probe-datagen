@@ -801,7 +801,7 @@ _JA_MAP.update(_JA_CAUSE)
 #: 옮긴다(`map.html` `titleName` · 긴 것부터). 지표 이름은 `title_for` 의 `kpi_label`, 장소는 graphio
 #: `llm._GEO_SUMMARY_JA`(L3 일본어 사본)와 같은 말이다. 숫자가 든 「(시군구 n곳, 셀 n개)」·「외 n곳」·「외 n대」는 화면 정규식이 맡는다
 _JA_TITLE_PARTS = {
-    "소통률 저하": "疎通率低下", "절단률 급증": "切断率急増", "down 재전송 급증": "down 再送急増",
+    "소통률 저하": "疎通率低下", "절단률 급증": "切断率急増", "down Retransmission 급증": "down 再送急増",
     "DNS 실패 급증": "DNS 失敗急増", "HTTP 오류 급증": "HTTP エラー急増", "NR 레그 연결 실패": "NR レッグ接続失敗",
     "5G 단말 유입 급증": "5G 端末流入急増", "VoLTE 접속 실패": "VoLTE 接続失敗",
     "도메인 HTTP 5xx 급증": "ドメイン HTTP 5xx 急増", "도메인 HTTP 응답 지연": "ドメイン HTTP 応答遅延",
