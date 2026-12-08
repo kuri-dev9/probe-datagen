@@ -400,8 +400,8 @@
              oninput="document.getElementById('repk-label').textContent='×'+this.value"
              onchange="saveScale({replicate_k: Number(this.value)}, 'repk-msg')">
       <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:center; font-size:12px">
-        <label class="dim" style="flex-direction:row; align-items:center; gap:6px">바꾸는 방식
-          <select id="ramp" onchange="saveScale({replicate_ramp_min: Number(this.value)}, 'repk-msg')">
+        <label class="dim" style="flex-direction:row; align-items:center; gap:6px; white-space:nowrap">바꾸는 방식
+          <select id="ramp" style="width:auto" onchange="saveScale({replicate_ramp_min: Number(this.value)}, 'repk-msg')">
             <option value="0">바로 (다음 분)</option>
             <option value="5">서서히 · 5분</option>
             <option value="10">서서히 · 10분</option>
@@ -409,8 +409,8 @@
             <option value="30">서서히 · 30분</option>
           </select>
         </label>
-        <label class="dim" style="flex-direction:row; align-items:center; gap:6px">
-          <input id="hold-on" type="checkbox" onchange="saveScale({detect_hold_on: this.checked}, 'repk-msg')">
+        <label class="dim" style="flex-direction:row; align-items:center; gap:6px; white-space:nowrap">
+          <input id="hold-on" type="checkbox" style="width:auto" onchange="saveScale({detect_hold_on: this.checked}, 'repk-msg')">
           바꿀 때 판정 보류
           <input id="hold-min" type="number" min="1" max="120" step="1" style="width:56px"
                  onchange="saveScale({detect_hold_min: Number(this.value)}, 'repk-msg')"> 분
