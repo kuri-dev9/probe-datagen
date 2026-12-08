@@ -15,18 +15,29 @@
 | --- | --- |
 | IMSI · MDN | 씨앗 순번(`identity._scatter` 의 역)에 ``k × stride`` 를 더한 순번으로 `synth_imsi` · `synth_mdn` 과 같은 규칙 |
 | IMEI · VENDOR · MODEL | 씨앗에 나온 기종 가운데 하나. TAC 는 그 기종의 것(쌍둥이 순번 백만 단위마다 그 기종의 TAC 변형) — IMEI 가 겹치지 않는다 |
-| 셀(FIRST · LAST · INTERVAL_FIRST · OLD_CALL_LAST · U-Plane) | 같은 시군구(`adm_sgg_cd`) 안의 k 번째 다른 셀. TAC 도 그 셀 것 |
+| 셀(FIRST · LAST · INTERVAL_FIRST · OLD_CALL_LAST · U-Plane) | 같은 묶음(`cell_group` — 시군구 · NR 가능 · MME · SGW · PGW · IMS PGW) 안의 k 번째 다른 셀. TAC 도 그 셀 것 |
 | 앱 | 같은 `APP_GROUP_CODE` 안의 다른 앱(그 계열의 대표 행에서 앱 칸을 통째로) |
 | SESSION_ID | 끝에 쌍둥이 번호 두 자리 |
 | 시각 | 호 시작 · 끝(epoch)을 같은 양만큼 ±10초 — 분 귀속 `EVENT_TIME` 은 그대로 |
 | 측정값 | RTT · 응답 시간 · 전송 시간 ±5% |
+
+## 셀에 고정된 성질은 묶음 열쇠로 지킨다(2026-12-08)
+
+시군구만 보고 섞었더니 복제 ×3 에서 N-02(NR 레그 연결률) · N-01 이상징후가 이어서 열렸다. NR 가능 여부는 eNB 에 고정이고
+(`PemdbGen._nr_on` · 약 40%) 단말의 5G 능력 · NR 시각 · 망 모드는 기록에 실려 있으므로, NR 불가 eNB 의 5G 단말 기록(NR 시각 0)이
+NR 가능 셀로 들어가 연결률을 끌어내리고 반대쪽은 NR 불가 셀에 NR 성공 · SA 를 만들었다. 장비도 같다 — 셀이 어느 MME · SGW ·
+PGW 밑인지는 셀에 고정이고(`Cell.*_id` · TA 목록으로 정함) 기록의 장비 칸은 씨앗 것이라, 다른 장비 밑 셀로 옮기면 graphio 가
+관측 호로 그리는 셀 → 장비 경로(`PM_LINK_CELL_NODE_1M`)가 섞이고 장비 장애가 그 장비 밖 셀로 번진다. 그래서 셀 대응은
+(시군구, NR 가능, MME, SGW, PGW, IMS PGW) 이 같은 셀끼리만 만든다. 묶음에 셀이 하나면 제자리다. 장비 재배정(`PemdbGen.reassign`)은
+셀의 장비를 실행 중에 바꾸므로 분마다 장비 서명을 보고 바뀌었으면 대응을 다시 만든다(`refresh`).
 
 ## 장애가 번지지 않게
 
 장애는 씨앗에 걸려 있다. 복제본을 멀쩡한 셀로 옮기면 실패 기록이 장애 범위 밖으로 번진다. 그래서 그 분에 걸린 주입의
 범위(`fault_scope`)는 **옮기지 않는다** — 대상 셀 · 대상 eNB 의 셀 · 핸드오버 쌍 · 그 주변 셀에서 난 기록은 쌍둥이도
 제자리, 대상 기종 · 대상 앱의 기록은 기종 · 앱을 바꾸지 않고 다른 기록이 그 기종 · 앱으로 바뀌어 들어오지도 않는다.
-장비(SGW · PGW · MME) · APN 칸은 원래 바꾸지 않으므로 그 축의 장애는 그대로 따라간다. 시군구 · 시도 장애는 셀이 같은
+장비(SGW · PGW · MME) · APN 칸은 원래 바꾸지 않으므로 그 축의 장애는 그대로 따라간다 — 셀도 **같은 장비 밑의 셀로만**
+옮기므로(`cell_group`) 관측 경로(셀 → 장비)가 씨앗과 같다. 시군구 · 시도 장애는 셀이 같은
 시군구 안에서만 움직이므로 번지지 않는다. 비율 지표는 씨앗과 같고 건수 · 인원은 K배다.
 
 ``K = 1`` 이면 아무것도 하지 않는다(`Replicator` 를 만들지 않는 것과 같다).
@@ -121,11 +132,18 @@ def fault_scope(pgen, minute: int) -> Scope:
     return out
 
 
+def cell_group(c, nr_on=None) -> str:
+    """셀 대응 묶음 열쇠 — 이 값이 같은 셀끼리만 쌍둥이가 오간다(머리말 「셀에 고정된 성질」)"""
+    nr = "" if nr_on is None else ("1" if nr_on(str(c.enb_id)) else "0")
+    return "|".join((str(c.adm_sgg_cd or ""), nr,
+                     *(str(getattr(c, a, "")) for a in ("mme_id", "sgw_id", "pgw_id", "ims_pgw_id"))))
+
+
 class Replicator:
     """씨앗 한 분의 프레임을 K배로(머리말). ``stride`` 는 씨앗 순번의 상한보다 커야 한다 — 쌍둥이 순번이 씨앗 · 다른
     쌍둥이와 겹치지 않는다. ``chunk`` 는 한 번에 펼칠 쌍둥이 수(최대 메모리)"""
 
-    def __init__(self, cells, k: int, stride: int, chunk: int = 4):
+    def __init__(self, cells, k: int, stride: int, chunk: int = 4, nr_on=None):
         if k < 1:
             raise RuntimeError(f"replicate_k 는 1 이상이다: {k}")
         if (int(stride) + 10) * k >= _MSIN_MOD:
@@ -134,27 +152,48 @@ class Replicator:
         stride = int(stride) + (11 - int(stride) % 10) % 10
         self.k, self.stride, self.chunk = int(k), stride, max(1, int(chunk))
         self.scope = Scope()
-        rows = [(str(c.enb_id), str(c.cell_id), str(c.tac), str(c.adm_sgg_cd or "")) for c in cells]
+        self._cell_list = cells
+        #: eNB → NR 을 낼 수 있나(`PemdbGen._nr_on`). 없으면 묶음 열쇠에서 뺀다(시험 · 옛 호출)
+        self._nr_on = nr_on
+        self._sig = None
+        self.refresh()
+        #: 쌍둥이 단말 후보 — 씨앗 C-Plane 에 나온 기종. 분마다 늘려 간다(처음 본 기종을 더한다)
+        self._devices: dict[tuple[str, str], str] = {}
+
+    # -- 셀 대응 ------------------------------------------------------------
+
+    def refresh(self) -> bool:
+        """셀 대응(`cmap`)을 만든다 — 장비 서명이 그대로면 그냥 돌아간다. 다시 만들었으면 True.
+
+        NR 가능 여부는 eNB 해시라 실행 중에 바뀌지 않는다. 장비는 재배정(`PemdbGen.reassign`)이 바꾼다"""
+        cells = self._cell_list
+        sig = hash(tuple(tuple(getattr(c, a, None) for a in ("mme_id", "sgw_id", "pgw_id", "ims_pgw_id")) for c in cells))
+        if sig == self._sig:
+            return False
+        self._sig = sig
+        rows = [(str(c.enb_id), str(c.cell_id), str(c.tac), str(c.adm_sgg_cd or ""), cell_group(c, self._nr_on))
+                for c in cells]
         # 셀 목록 순서에 기대지 않는다 — 정렬해 두면 셀 목록이 같은 한 재시작해도 쌍둥이가 같은 셀로 간다
-        geo = (pl.DataFrame(rows, schema=["ENB", "CELL", "TAC", "SGG"], orient="row").unique(["ENB", "CELL"], keep="first")
-               .sort("SGG", "ENB", "CELL")
-               .with_columns(pl.int_range(pl.len()).over("SGG").alias("i"), pl.len().over("SGG").alias("n")))
+        geo = (pl.DataFrame(rows, schema=["ENB", "CELL", "TAC", "SGG", "G"], orient="row").unique(["ENB", "CELL"], keep="first")
+               .sort("G", "ENB", "CELL")
+               .with_columns(pl.int_range(pl.len()).over("G").alias("i"), pl.len().over("G").alias("n")))
         ks = pl.DataFrame({"k": list(range(1, self.k))}, schema={"k": pl.Int32})
         cm = geo.join(ks, how="cross").with_columns(((pl.col("i") + pl.col("k") * _STEP) % pl.col("n")).alias("j"))
         #: (eNB, 셀, k) → 쌍둥이 셀. 시군구를 모르는 셀(빈 코드)은 그 셀끼리 한 묶음이 되지 않게 제자리
-        self.cmap = (cm.join(geo.select("SGG", pl.col("i").alias("j"), pl.col("ENB").alias("ENB2"),
-                                        pl.col("CELL").alias("CELL2"), pl.col("TAC").alias("TAC2")), on=["SGG", "j"])
+        self.cmap = (cm.join(geo.select("G", pl.col("i").alias("j"), pl.col("ENB").alias("ENB2"),
+                                        pl.col("CELL").alias("CELL2"), pl.col("TAC").alias("TAC2")), on=["G", "j"])
                      .with_columns(pl.when(pl.col("SGG") == "").then(pl.col("ENB")).otherwise(pl.col("ENB2")).alias("ENB2"),
                                    pl.when(pl.col("SGG") == "").then(pl.col("CELL")).otherwise(pl.col("CELL2")).alias("CELL2"),
                                    pl.when(pl.col("SGG") == "").then(pl.col("TAC")).otherwise(pl.col("TAC2")).alias("TAC2"))
                      .select("ENB", "CELL", "k", "ENB2", "CELL2", "TAC2"))
-        #: 쌍둥이 단말 후보 — 씨앗 C-Plane 에 나온 기종. 분마다 늘려 간다(처음 본 기종을 더한다)
-        self._devices: dict[tuple[str, str], str] = {}
+        return True
 
     # -- 분마다 ------------------------------------------------------------
 
     def set_scope(self, scope: Scope) -> None:
         self.scope = scope
+        # 재배정이 셀의 장비를 바꿨으면 대응을 다시 — 그 분부터 새 장비 밑 셀끼리 섞는다
+        self.refresh()
 
     def cplane(self, frame: pl.DataFrame) -> pl.DataFrame:
         """K배 한 표 — 시험 · 비교용. 쓰는 길은 조각(`iter_cplane`)이다"""

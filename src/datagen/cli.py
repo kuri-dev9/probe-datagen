@@ -1153,7 +1153,8 @@ def _replicator(gen, pem: dict):
     from . import replicate as R
     stride = 3 * len(gen.gen.subs) + 2 * len(getattr(gen, "extra_subs", ()) or ())
     print(f"  복제기 — K={k} · 쌍둥이 순번 걸음 {stride:,}", flush=True)
-    return R.Replicator(gen.gen.cells, k, stride, chunk=int(pem.get("replicate_chunk", 2)))
+    # NR 가능 여부(eNB 고정)를 묶음 열쇠에 넣는다 — 안 넣으면 NR 불가 eNB 의 5G 기록이 NR 가능 셀로 가 N-02 가 흔들린다(`replicate` 머리말)
+    return R.Replicator(gen.gen.cells, k, stride, chunk=int(pem.get("replicate_chunk", 2)), nr_on=gen._nr_on)
 
 
 def cmd_run(args) -> int:
