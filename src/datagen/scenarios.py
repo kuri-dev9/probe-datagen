@@ -338,7 +338,8 @@ class Rec:
         # 오타뿐이었다. 그래서 걷어내고 호출부를 실제 필드명으로 고쳤다.
         i = self.index.get(name)
         if i is not None:
-            self.values[i] = str(value)
+            # 이미 문자열이면 `str()` 을 부르지 않는다 — 같은 객체다(분당 약 1,400만 번 불린다 · 2026-12-09)
+            self.values[i] = value if value.__class__ is str else str(value)
 
     def num(self, name: str, default: float = 0.0) -> float:
         try:

@@ -20,8 +20,11 @@ from __future__ import annotations
 import gzip
 import json
 import math
+import os
 import random
+from bisect import bisect as _bisect
 from collections import Counter, defaultdict
+from itertools import accumulate as _accumulate
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Iterator
@@ -326,13 +329,34 @@ def save_locales(by_locale: dict[str, dict[str, SeriesProfile]],
     return path
 
 
+#: 가중 뽑기를 누적합을 미리 만든 길로 한다(`pick`) — 끄면 옛 `rng.choices(…, weights=…)`. 값은 같다(`GP_GEN_FAST_PICK=0`)
+FAST_PICK = os.environ.get("GP_GEN_FAST_PICK", "1") != "0"
+
+
+def cum(weights) -> tuple[list[float], float]:
+    """`random.choices` 가 부를 때마다 만드는 누적합과 합 — 미리 한 번 만들어 둔다"""
+    cw = list(_accumulate(weights))
+    return cw, (cw[-1] + 0.0) if cw else 0.0
+
+
+def pick(rng: random.Random, keys, weights, cw: list[float], total: float):
+    """``rng.choices(keys, weights=weights, k=1)[0]`` 와 **같은 값 · 같은 난수 소비**(2026-12-09 · gen 1분 생성 시간).
+
+    `random.choices` 는 부를 때마다 ``list(accumulate(weights))`` 를 새로 만든다 — 분당 약 220만 번 불려 C · U 생성 시간의 큰 몫이었다.
+    누적합을 미리 만들고 같은 식(``bisect(cw, random() * total, 0, n - 1)``)으로 고른다. 합이 0 이하거나 유한하지 않으면 옛 길로 보내
+    같은 예외를 낸다"""
+    if not FAST_PICK or not (0.0 < total < float("inf")) or len(cw) != len(keys):
+        return rng.choices(keys, weights=weights, k=1)[0]
+    return keys[_bisect(cw, rng.random() * total, 0, len(keys) - 1)]
+
+
 class Sampler:
     """프로파일에서 값을 뽑는다. 결정적 시드로 재현 가능하다."""
 
     def __init__(self, profile: SeriesProfile, rng: random.Random):
         self.p = profile
         self.rng = rng
-        self._cat_cache: dict[str, tuple[list[str], list[float]]] = {}
+        self._cat_cache: dict[str, tuple] = {}   # (값, 가중, 누적합, 합)
         self._domain_w: list[float] | None = None
 
     def categorical(self, field_name: str, default: str = "0", rng: random.Random | None = None) -> str:
@@ -345,9 +369,9 @@ class Sampler:
             weights = [dist[k] for k in keys]
             if not keys:
                 return default
-            self._cat_cache[field_name] = (keys, weights)
-        keys, weights = self._cat_cache[field_name]
-        return (rng or self.rng).choices(keys, weights=weights, k=1)[0]
+            self._cat_cache[field_name] = (keys, weights, *cum(weights))
+        keys, weights, cw, total = self._cat_cache[field_name]
+        return pick(rng or self.rng, keys, weights, cw, total)
 
     def categorical_without(self, field_name: str, drop: frozenset[str],
                             default: str = "0") -> str:
@@ -363,11 +387,12 @@ class Sampler:
         key = f"{field_name}\x00{','.join(sorted(drop))}"
         if key not in self._cat_cache:
             keys = [k for k in dist if k != "__other__" and k not in drop]
-            self._cat_cache[key] = (keys, [dist[k] for k in keys])
-        keys, weights = self._cat_cache[key]
+            weights = [dist[k] for k in keys]
+            self._cat_cache[key] = (keys, weights, *cum(weights))
+        keys, weights, cw, total = self._cat_cache[key]
         if not keys:
             return default
-        return self.rng.choices(keys, weights=weights, k=1)[0]
+        return pick(self.rng, keys, weights, cw, total)
 
     #: 마지막 구간(p90~p100)의 꼬리 가중. **1 이면 균등(구 동작)이고 클수록
     #: p90 쪽에 몰린다.** 4 는 실측으로 정했다 — 아래 근거.
@@ -448,7 +473,8 @@ class Sampler:
             return "example.com"
         if self._domain_w is None:
             self._domain_w = [1.0 / (i + 1) ** 0.85 for i in range(len(self.p.domains))]
-        return self.rng.choices(self.p.domains, weights=self._domain_w, k=1)[0]
+            self._domain_cw = cum(self._domain_w)
+        return pick(self.rng, self.p.domains, self._domain_w, *self._domain_cw)
 
     def choose(self, values: Iterable[str], weights: Iterable[float]) -> str:
         vs, ws = list(values), list(weights)
