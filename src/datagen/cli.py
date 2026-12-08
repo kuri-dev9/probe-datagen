@@ -1179,7 +1179,11 @@ class _ScaleState:
     * `CM_DATAGEN_HISTORY.SERIES_STAT.lte_call.hold = 1` — 보류 분마다(분 단위 기록 · `pemdb1.series_stat`)
 
     배수뿐 아니라 **생성량 %·추가 가입자를 바꾼 분**도 규모 변경으로 친다 — 호 수가 갑자기 바뀌는 것은 같다(상대 판정의
-    「직전 평소」가 깨진다). 그 둘은 서서히 바꾸지 않는다(화면 막대가 이미 그 값을 저장한다)."""
+    「직전 평소」가 깨진다). 그 둘은 서서히 바꾸지 않는다(화면 막대가 이미 그 값을 저장한다).
+
+    **시간대 곡선 켜기·끄기와 가상 시각 오프셋도 같다**(2026-12-09). 곡선은 전체 호 수를 맞춘 채 셀 분포(출근 이동 ·
+    노선 쏠림)를 바꾼다 — 합계가 그대로라 규모 바닥에 걸리지 않고, 곡선 전 분이 평소로 남아 D5 「콜 몰림」이 거짓으로 섰다.
+    곡선 모양(`pemdb1.clock.curve`)은 기동 때만 읽으므로 실행 중 바뀌는 것은 이 둘뿐이다."""
 
     def __init__(self, k0: int):
         self.k_now = k0
@@ -1190,7 +1194,7 @@ class _ScaleState:
         self.hold_until: datetime | None = None
 
     def step(self, conn, ts: datetime, k_default: int, scale_key: tuple) -> tuple[int, bool]:
-        """이 분의 배수와 보류 여부. ``scale_key`` 는 생성량 %·추가 가입자 — 바뀌면 보류만 건다"""
+        """이 분의 배수와 보류 여부. ``scale_key`` 는 생성량 %·추가 가입자·곡선 켬·가상 오프셋 — 바뀌면 보류만 건다"""
         try:
             target = int(float(control.get_config(conn, "replicate_k", str(k_default))))
         except (TypeError, ValueError):
@@ -1633,7 +1637,9 @@ def cmd_run(args) -> int:
             # 배수 · 범위를 U-Plane 생성 **앞에** 정한다(2026-12-09) — C-Plane 쓰기를 뒤에서 먼저 시작하려면 복제기가 그 분의
             # 배수 · 범위를 알아야 한다. 둘 다 생성기 상태를 읽기만 하므로(`replicate.fault_scope`) U-Plane 생성과 순서가 바뀌어도 값이 같다
             # 배수 · 판정 보류(`_ScaleState`) — 화면 값을 매 분 읽는다. 배수가 IMSI 한도를 넘으면 그대로 둔다
-            k_want, hold = scale.step(conn, ts, k_default, (pct_now, extra_now))
+            # 곡선 켜기·끄기와 가상 시각 오프셋도 규모 변경으로 친다(2026-12-09) — 콜 합계는 그대로여도 셀 분포가 바뀌어
+            # corr 의 상대 판정이 곡선 전 분을 「평소」로 읽는다(07:30 곡선 켬 → D5 「콜 몰림」 분당 120여 건 거짓)
+            k_want, hold = scale.step(conn, ts, k_default, (pct_now, extra_now, di_now, vo_now))
             try:
                 if writer.replicator.set_k(k_want):
                     print(f"[{ts:%H:%M}] 복제 배수 ×{k_want}"
