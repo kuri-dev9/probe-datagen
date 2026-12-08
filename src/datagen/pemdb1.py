@@ -36,6 +36,7 @@ import hashlib
 import json
 import random
 import collections
+import threading
 import zlib
 from collections.abc import Iterable
 from dataclasses import dataclass, field, fields
@@ -5125,6 +5126,8 @@ class PemdbWriter:
         self.cplane_retain_minutes = cplane_retain_minutes
         #: 복제기(`replicate.Replicator`) — 있으면 쓰기 직전에 씨앗 한 분을 K배로. None 이면 그대로(기본)
         self.replicator = None
+        #: 절단 · NULL 치환 횟수를 여러 스레드가 더한다(`start_xdr` · `write_uplane_all` 의 계열 동시 쓰기)
+        self._count_lock = threading.Lock()
         self.clamped = 0
         #: 숫자 컬럼에 온 빈 문자열을 NULL 로 바꾼 횟수. **조용히 바꾸지
         #: 않는다** — 실측 분포가 내는 "모름"이라 정상이지만, 갑자기 늘면
@@ -5160,6 +5163,53 @@ class PemdbWriter:
         절단·계수를 polars 식으로 컬럼당 한 번 돌린다(`write_uplane` 이 같은
         이유로 그렇게 바뀌었다).
         """
+        frames = self._xdr_frames(ts, rows)
+        if self.replicator is not None and self.replicator.k > 1:
+            # 복제 — 쌍둥이 묶음마다 조각으로 이어 쓴다(K배 표를 한 번에 모으지 않는다 · `write_minute_parts`)
+            n = raw_parquet.write_minute_parts(self.cplane_root, CPLANE_SERIES, ts, frames)
+        else:
+            n = raw_parquet.write_minute(self.cplane_root, CPLANE_SERIES, ts, frames)
+        self._purge_cplane()
+        return n
+
+    def start_xdr(self, ts: datetime, rows: list[list[str]]):
+        """C-Plane 한 분을 **뒤에서** 임시 파일까지 쓰기 시작한다 — `finish_xdr` 가 기다렸다가 제 이름으로 바꾼다(2026-12-09).
+
+        분당 100만 콜(×8)에서 gen 한 분이 47~56초였다. 그중 C-Plane 복제 · 쓰기는 polars · pyarrow 가 하고 GIL 을 놓으므로,
+        그동안 주 스레드가 U-Plane 을 생성(순수 Python)하게 겹친다. **바뀌는 것은 시간뿐이다** — 같은 행을 같은 순서로
+        같은 파일에 쓰고, 파일이 제 이름으로 나타나는 때는 전처럼 U-Plane 다음이다(corr 의 분 완료 표식). 복제기는
+        C-Plane 복제만 `_devices` 를 고치고 U-Plane 은 그것을 읽지 않는다(U-Plane 계열에 `IMEI` 가 없다) — 겹쳐도 값이 같다."""
+        from concurrent.futures import ThreadPoolExecutor
+        if self.cplane_root is None:                  # 뒤가 아니라 여기서 멈춘다 — 설정 결함은 바로 보여야 한다
+            self._xdr_frames(ts, [])
+        ex = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cplane-write")
+        fut = ex.submit(lambda: raw_parquet.stage_minute(self.cplane_root, CPLANE_SERIES, ts,
+                                                         self._xdr_frames(ts, rows)))
+        ex.shutdown(wait=False)
+        return fut
+
+    def finish_xdr(self, fut, discard: bool = False) -> int:
+        """`start_xdr` 를 기다려 분 파일을 제 이름으로 바꾼다. ``discard`` 면 임시 파일을 지우고 끝낸다(U-Plane 쓰기가 실패한 분)"""
+        n, tmp, path = fut.result()
+        if discard:
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
+            return n
+        raw_parquet.commit_minute(tmp, path)
+        self._purge_cplane()
+        return n
+
+    def _purge_cplane(self) -> None:
+        # **쓴 뒤에 보존 정리를 돌린다** — 지우는 주체를 쓰는 쪽에 둔 것은
+        # 그쪽이 "방금 어느 분을 썼는가"를 알기 때문이다(`write_uplane_all`
+        # 과 같다). 기준은 벽시계가 아니라 디스크의 가장 늦은 분이다
+        # (`raw_parquet.purge` 머리말 — 백필이 쓰는 즉시 지워지지 않게).
+        if self.cplane_retain_minutes > 0:
+            raw_parquet.purge(self.cplane_root, CPLANE_SERIES,
+                              self.cplane_retain_minutes)
+
+    def _xdr_frames(self, ts: datetime, rows: list[list[str]]):
+        """C-Plane 한 분의 프레임(복제 전) — 절단 · 민감 필드 비우기 · 분 귀속 컬럼까지. 복제가 켜져 있으면 조각 반복자"""
         if self.cplane_root is None:
             raise RuntimeError(
                 "C-Plane Parquet 루트가 없다 — PemdbWriter(cplane_root=...) 로 "
@@ -5177,7 +5227,8 @@ class PemdbWriter:
                 (pl.col(n).str.len_chars() > w).sum().alias(n)
                 for n, w in zip(names, widths) if w is not None
             ])
-            self.clamped += int(sum(over.row(0)))
+            with self._count_lock:
+                self.clamped += int(sum(over.row(0)))
             frame = frame.with_columns([
                 pl.col(n).str.slice(0, w)
                 for n, w in zip(names, widths) if w is not None
@@ -5198,18 +5249,8 @@ class PemdbWriter:
             pl.lit(ts).cast(pl.Datetime("us")).alias(CPLANE_SLOT)
         ).select(self.map.columns)
         if self.replicator is not None and self.replicator.k > 1:
-            # 복제 — 쌍둥이 묶음마다 조각으로 이어 쓴다(K배 표를 한 번에 모으지 않는다 · `write_minute_parts`)
-            n = raw_parquet.write_minute_parts(self.cplane_root, CPLANE_SERIES, ts, self.replicator.iter_cplane(frame))
-        else:
-            n = raw_parquet.write_minute(self.cplane_root, CPLANE_SERIES, ts, frame)
-        # **쓴 뒤에 보존 정리를 돌린다** — 지우는 주체를 쓰는 쪽에 둔 것은
-        # 그쪽이 "방금 어느 분을 썼는가"를 알기 때문이다(`write_uplane_all`
-        # 과 같다). 기준은 벽시계가 아니라 디스크의 가장 늦은 분이다
-        # (`raw_parquet.purge` 머리말 — 백필이 쓰는 즉시 지워지지 않게).
-        if self.cplane_retain_minutes > 0:
-            raw_parquet.purge(self.cplane_root, CPLANE_SERIES,
-                              self.cplane_retain_minutes)
-        return n
+            return self.replicator.iter_cplane(frame)
+        return frame
 
     def write_uplane(self, ts: datetime, series: str, rows: list[list[str]],
                      spec: UplaneSpec) -> int:
@@ -5271,18 +5312,22 @@ class PemdbWriter:
         frame = pl.DataFrame(cols)
         # 절단·NULL 치환 횟수를 **세어서 보고한다.** 조용히 바꾸면 값이 틀린
         # 것을 모른다. 벡터 연산이라 비용은 컬럼당 한 번이다.
+        clamped = nulled = 0
         for name, kind, width in zip(spec.columns[1:], spec.kinds, spec.widths):
             if kind == "str":
                 if width is not None and frame.height:
-                    self.clamped += int(
+                    clamped += int(
                         frame.select(
                             (pl.col(name).str.len_chars() > width).sum()
                         ).item() or 0)
             elif frame.height:
-                self.nulled += int(
+                nulled += int(
                     frame.select(
                         (pl.col(name).str.strip_chars() == "").sum()
                     ).item() or 0)
+        with self._count_lock:
+            self.clamped += clamped
+            self.nulled += nulled
 
         frame = frame.with_columns(exprs).with_columns(
             # 분 귀속 컬럼. `datetime` 이고 **마이크로초 해상도**다 — 분으로
@@ -5307,10 +5352,17 @@ class PemdbWriter:
         머리말에 있다. 지우는 주체를 쓰는 쪽에 둔 것은 그쪽이 "방금 어느 분을
         썼는가"를 알기 때문이다.
         """
-        out = {
-            s: self.write_uplane(ts, s, rows, specs[s])
-            for s, rows in batches.items() if s in specs
-        }
+        todo = [(s, rows) for s, rows in batches.items() if s in specs]
+        if self.replicator is not None and self.replicator.k > 1 and len(todo) > 1:
+            # **계열을 동시에 쓴다**(2026-12-09 · 분당 100만 콜). 계열마다 파일이 다르고 복제기는 읽기만 한다
+            # (`replicate._expand` — 범위 · 셀 대응 · 앱 표). 복제 · 압축은 polars · pyarrow 가 GIL 을 놓고 한다.
+            # 배수 1 은 전처럼 차례로 — 가벼워서 스레드를 띄울 값이 없다. 돌려주는 순서는 계열 순서 그대로다
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=len(todo), thread_name_prefix="uplane-write") as ex:
+                futs = {s: ex.submit(self.write_uplane, ts, s, rows, specs[s]) for s, rows in todo}
+                out = {s: f.result() for s, f in futs.items()}
+        else:
+            out = {s: self.write_uplane(ts, s, rows, specs[s]) for s, rows in todo}
         if self.uplane_retain_minutes > 0:
             for series in out:
                 raw_parquet.purge(self.uplane_root, series,

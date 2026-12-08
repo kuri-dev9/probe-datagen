@@ -1618,19 +1618,19 @@ def cmd_run(args) -> int:
             added = P.ensure_partitions(conn, database)
             if added:
                 print(f"  파티션 추가 — {added}", flush=True)
+            # 단계별 시간(초) — 틱 줄 끝에 붙인다(2026-12-09 · 분당 100만 콜에서 한 분 47~56초, 어디가 긴지 보려고)
+            st: dict[str, float] = {}
+            t_st = [time.time()]
+
+            def lap(name: str) -> None:
+                now_t = time.time()
+                st[name] = now_t - t_st[0]
+                t_st[0] = now_t
             minute_idx = gen.minute_of(ts)
             rows = gen.records(minute_idx, ts)
-            # U-Plane 은 **같은 분 좌표**로 만든다. 다른 좌표를 쓰면 같은 분의
-            # C-Plane 과 시나리오 강도가 어긋나 한 장애가 두 축에서 다른 시각에
-            # 나타난다.
-            # **행을 변수에 담는다.** 바이트 통계를 내려면 같은 행을 한 번 더
-            # 봐야 하는데, `uplane_records` 를 두 번 부르면 rng 상태가 달라져
-            # **적재한 것과 다른 데이터를 세게 된다.**
-            up_rows = gen.uplane_records(minute_idx, ts)
-            # **C-Plane 을 마지막에 쓴다** (2026-10-29). corr 는 C-Plane 분
-            # 파일이 보이면 그 분을 굽고 다시 굽지 않는다(graphio
-            # `pipeline.run_tick` ③). U-Plane 이 뒤에 오면 그 틈에 구운 분의
-            # U-Plane 이 영구히 빈다. 생성 순서(rng)는 그대로 두고 쓰기만 바꾼다.
+            lap("C 생성")
+            # 배수 · 범위를 U-Plane 생성 **앞에** 정한다(2026-12-09) — C-Plane 쓰기를 뒤에서 먼저 시작하려면 복제기가 그 분의
+            # 배수 · 범위를 알아야 한다. 둘 다 생성기 상태를 읽기만 하므로(`replicate.fault_scope`) U-Plane 생성과 순서가 바뀌어도 값이 같다
             # 배수 · 판정 보류(`_ScaleState`) — 화면 값을 매 분 읽는다. 배수가 IMSI 한도를 넘으면 그대로 둔다
             k_want, hold = scale.step(conn, ts, k_default, (pct_now, extra_now))
             try:
@@ -1645,10 +1645,33 @@ def cmd_run(args) -> int:
                 # 그 분에 걸린 주입의 범위는 쌍둥이도 제자리다 — 장애가 범위 밖으로 번지지 않게(`replicate.fault_scope`)
                 from . import replicate as R
                 writer.replicator.set_scope(R.fault_scope(gen, minute_idx))
-            un = writer.write_uplane_all(ts, up_rows, umaps)
-            n = writer.write_xdr(ts, rows)
+            # **C-Plane 을 마지막에 쓴다** (2026-10-29). corr 는 C-Plane 분
+            # 파일이 보이면 그 분을 굽고 다시 굽지 않는다(graphio
+            # `pipeline.run_tick` ③). U-Plane 이 뒤에 오면 그 틈에 구운 분의
+            # U-Plane 이 영구히 빈다. 생성 순서(rng)는 그대로 두고 쓰기만 바꾼다.
+            # C-Plane 을 **뒤에서 임시 파일까지** 먼저 쓴다 — 그동안 주 스레드가 U-Plane 을 생성한다(`PemdbWriter.start_xdr`).
+            # 분 파일이 제 이름으로 나타나는 것은 여전히 U-Plane 다음이다(`finish_xdr`)
+            c_job = writer.start_xdr(ts, rows)
+            lap("준비")
+            # U-Plane 은 **같은 분 좌표**로 만든다. 다른 좌표를 쓰면 같은 분의
+            # C-Plane 과 시나리오 강도가 어긋나 한 장애가 두 축에서 다른 시각에
+            # 나타난다.
+            # **행을 변수에 담는다.** 바이트 통계를 내려면 같은 행을 한 번 더
+            # 봐야 하는데, `uplane_records` 를 두 번 부르면 rng 상태가 달라져
+            # **적재한 것과 다른 데이터를 세게 된다.**
+            try:
+                up_rows = gen.uplane_records(minute_idx, ts)
+                lap("U 생성")
+                un = writer.write_uplane_all(ts, up_rows, umaps)
+                lap("U 쓰기")
+            except BaseException:
+                writer.finish_xdr(c_job, discard=True)   # 그 분은 전처럼 C-Plane 없이 끝난다 — 완료 표식을 남기지 않는다
+                raise
+            n = writer.finish_xdr(c_job)
+            lap("C 쓰기 남음")         # U-Plane 이 끝난 뒤에도 C-Plane 쓰기를 기다린 시간 — 0 에 가까우면 다 겹친 것이다
             # 그 1분만 집계한다. 구간 멱등이라 다시 돌려도 같은 값이다.
             P.aggregate_all(conn, ts, ts + timedelta(minutes=1), cp_root)
+            lap("집계")
             # 분 단위 멱등이다 — 그냥 INSERT 하면 같은 분을 두 번 돌릴 때
             # 이력이 쌓여 제어 화면이 생성량을 2배·3배로 보고한다.
             control.record_tick(
@@ -1663,12 +1686,14 @@ def cmd_run(args) -> int:
             if tail_now != tail_last:
                 control.set_config(conn, control.FLOOR_TAIL_KEY, tail_now)
                 tail_last = tail_now
+            lap("기록")
             last_done = ts
             up = " · ".join(f"{s[:4]} {v:,}" for s, v in un.items())
             print(f"[{ts:%H:%M}] XDR {n:,}건"
                   + (f" · U {up}" if up else "")
                   + f" · fault {','.join(sc.id for sc in scs) or '-'}"
-                  f" · {time.time() - t0:.1f}s", flush=True)
+                  f" · {time.time() - t0:.1f}s"
+                  + " · 단계(초) " + " ".join(f"{k} {v:.1f}" for k, v in st.items()), flush=True)
 
             if args.once:
                 break

@@ -154,6 +154,57 @@ def write_minute(root: Path, series: str, ts: datetime,
     return frame.height
 
 
+def stage_minute(root: Path, series: str, ts: datetime, frames) -> tuple[int, Path | None, Path]:
+    """한 분을 **임시 이름까지만** 쓴다 — ``(행 수, 임시 파일, 최종 경로)``. 바꿔치기는 `commit_minute` 이 한다(2026-12-09).
+
+    gen 이 C-Plane 을 U-Plane 생성과 겹쳐 쓰려고 나눴다 — C-Plane 분 파일은 corr 의 「그 분 완료」 표식이라
+    **U-Plane 이 다 놓인 뒤에** 나타나야 한다(`cmd_run` 「C-Plane 을 마지막에 쓴다」). 쓰기(무거운 일)는 먼저 해 두고
+    이름만 마지막에 바꾼다. 임시 파일은 읽는 쪽 글롭(`*.parquet`)에 걸리지 않는다. 내용 · 스키마는 `write_minute_parts` 와 같다.
+    ``frames`` 는 프레임 하나이거나 조각 반복자다."""
+    path = minute_path(root, series, ts)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name[:-len(SUFFIX)] + TMP_SUFFIX)
+    if isinstance(frames, pl.DataFrame):
+        frames.write_parquet(tmp, compression="zstd")
+        return frames.height, tmp, path
+    try:
+        import pyarrow.parquet as pq
+    except ImportError:                       # `write_minute_parts` 와 같은 대체 — 한 표로 모은다
+        got = [f for f in frames if f is not None]
+        if not got:
+            return 0, None, path
+        f = pl.concat(got, how="vertical")
+        f.write_parquet(tmp, compression="zstd")
+        return f.height, tmp, path
+    writer = None
+    n = 0
+    try:
+        for f in frames:
+            if f is None or (not f.height and writer is not None):
+                continue
+            tb = f.to_arrow()
+            if writer is None:
+                writer = pq.ParquetWriter(tmp, tb.schema, compression="zstd")
+            writer.write_table(tb)
+            n += f.height
+            del f, tb
+        if writer is None:
+            return 0, None, path
+        writer.close()
+        writer = None
+        return n, tmp, path
+    finally:
+        if writer is not None:
+            writer.close()
+            tmp.unlink(missing_ok=True)
+
+
+def commit_minute(tmp: Path | None, path: Path) -> None:
+    """`stage_minute` 이 쓴 임시 파일을 제 이름으로 — `os.replace` 라 원자적이다. 임시 파일이 없으면(0행) 아무것도 안 한다"""
+    if tmp is not None:
+        os.replace(tmp, path)
+
+
 def write_minute_parts(root: Path, series: str, ts: datetime, frames) -> int:
     """한 분을 **조각 여러 개로** 받아 한 파일에 이어 쓴다 — 복제기(`replicate`)가 쌍둥이 묶음마다 조각을 낸다(2026-12-08).
 
