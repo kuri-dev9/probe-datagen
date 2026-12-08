@@ -1156,7 +1156,8 @@ def _replicator(gen, pem: dict, k: int):
     stride = 3 * len(gen.gen.subs) + 2 * len(getattr(gen, "extra_subs", ()) or ())
     print(f"  복제기 — K={k} · 쌍둥이 순번 걸음 {stride:,}", flush=True)
     # NR 가능 여부(eNB 고정)를 묶음 열쇠에 넣는다 — 안 넣으면 NR 불가 eNB 의 5G 기록이 NR 가능 셀로 가 N-02 가 흔들린다(`replicate` 머리말)
-    return R.Replicator(gen.gen.cells, k, stride, chunk=int(pem.get("replicate_chunk", 2)), nr_on=gen._nr_on)
+    return R.Replicator(gen.gen.cells, k, stride, chunk=int(pem.get("replicate_chunk", 2)), nr_on=gen._nr_on,
+                        lag=bool(pem.get("replicate_lag", True)))
 
 
 class _ScaleState:
@@ -1651,7 +1652,8 @@ def cmd_run(args) -> int:
             # U-Plane 이 영구히 빈다. 생성 순서(rng)는 그대로 두고 쓰기만 바꾼다.
             # C-Plane 을 **뒤에서 임시 파일까지** 먼저 쓴다 — 그동안 주 스레드가 U-Plane 을 생성한다(`PemdbWriter.start_xdr`).
             # 분 파일이 제 이름으로 나타나는 것은 여전히 U-Plane 다음이다(`finish_xdr`)
-            c_job = writer.start_xdr(ts, rows)
+            # 주입이 새로 더한 호(호 폭주 · 판정 하한)는 복제하지 않는다 — 행 번호를 함께 넘긴다(`PemdbGen.last_norep_rows`)
+            c_job = writer.start_xdr(ts, rows, norep=list(getattr(gen, "last_norep_rows", ()) or ()))
             lap("준비")
             # U-Plane 은 **같은 분 좌표**로 만든다. 다른 좌표를 쓰면 같은 분의
             # C-Plane 과 시나리오 강도가 어긋나 한 장애가 두 축에서 다른 시각에

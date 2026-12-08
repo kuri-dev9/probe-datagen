@@ -143,7 +143,7 @@ class Replicator:
     """씨앗 한 분의 프레임을 K배로(머리말). ``stride`` 는 씨앗 순번의 상한보다 커야 한다 — 쌍둥이 순번이 씨앗 · 다른
     쌍둥이와 겹치지 않는다. ``chunk`` 는 한 번에 펼칠 쌍둥이 수(최대 메모리)"""
 
-    def __init__(self, cells, k: int, stride: int, chunk: int = 4, nr_on=None):
+    def __init__(self, cells, k: int, stride: int, chunk: int = 4, nr_on=None, lag: bool = True):
         if k < 1:
             raise RuntimeError(f"replicate_k 는 1 이상이다: {k}")
         if (int(stride) + 10) * k >= _MSIN_MOD:
@@ -159,6 +159,10 @@ class Replicator:
         self.refresh()
         #: 쌍둥이 단말 후보 — 씨앗 C-Plane 에 나온 기종. 분마다 늘려 간다(처음 본 기종을 더한다)
         self._devices: dict[tuple[str, str], str] = {}
+        #: 계열 → [(분 시각, 씨앗 표)] — 쌍둥이 k 가 k 분 전 씨앗을 쓴다(`_expand` · 「쌍둥이는 k 분 늦은 씨앗」). 최근 K−1 분만
+        self._hist: dict[str, list] = {}
+        #: 지난 분을 쓰나(`pemdb1.replicate_lag` · 기본 켬). 끄면 옛 동작(같은 분 씨앗)
+        self.lag = bool(lag)
 
     # -- 셀 대응 ------------------------------------------------------------
 
@@ -178,7 +182,11 @@ class Replicator:
                .sort("G", "ENB", "CELL")
                .with_columns(pl.int_range(pl.len()).over("G").alias("i"), pl.len().over("G").alias("n")))
         ks = pl.DataFrame({"k": list(range(1, self.k))}, schema={"k": pl.Int32})
-        cm = geo.join(ks, how="cross").with_columns(((pl.col("i") + pl.col("k") * _STEP) % pl.col("n")).alias("j"))
+        # **원본과 같은 셀은 고르지 않는다**(2026-12-09 사용자 「같은 칸에 넣지 않는 건 어느 정도 당연 · 무조건일 필요는 없다」) —
+        # 걸음이 묶음 크기의 배수에 걸려 제자리가 나오면 다음 셀로 한 칸 민다. 묶음에 셀이 하나면 그대로 제자리다(묶음 열쇠는 그대로)
+        j0 = (pl.col("i") + pl.col("k") * _STEP) % pl.col("n")
+        cm = geo.join(ks, how="cross").with_columns(
+            pl.when((j0 == pl.col("i")) & (pl.col("n") > 1)).then((j0 + 1) % pl.col("n")).otherwise(j0).alias("j"))
         #: (eNB, 셀, k) → 쌍둥이 셀. 시군구를 모르는 셀(빈 코드)은 그 셀끼리 한 묶음이 되지 않게 제자리
         self.cmap = (cm.join(geo.select("G", pl.col("i").alias("j"), pl.col("ENB").alias("ENB2"),
                                         pl.col("CELL").alias("CELL2"), pl.col("TAC").alias("TAC2")), on=["G", "j"])
@@ -220,11 +228,17 @@ class Replicator:
     def uplane(self, series: str, frame: pl.DataFrame) -> pl.DataFrame:
         return pl.concat(list(self.iter_uplane(series, frame)), how="vertical")
 
-    def iter_cplane(self, frame: pl.DataFrame):
-        """원본 한 조각 + 쌍둥이 묶음(`chunk`)마다 한 조각 — `raw_parquet.write_minute_parts` 가 차례로 쓴다. 쓰고 나면 그 조각은 놓는다"""
+    def iter_cplane(self, frame: pl.DataFrame, norep=None):
+        """원본 한 조각 + 쌍둥이 묶음(`chunk`)마다 한 조각 — `raw_parquet.write_minute_parts` 가 차례로 쓴다. 쓰고 나면 그 조각은 놓는다.
+
+        ``norep`` 은 복제하지 않을 행 번호(주입이 새로 더한 호 · `pemdb1.last_norep_rows`) — 원본 한 벌만 나간다"""
         if self.k == 1 or not frame.height:
             yield frame
             return
+        if norep:
+            mask = pl.Series("_norep", [False] * frame.height)
+            mask = mask.scatter(sorted(set(int(i) for i in norep if 0 <= int(i) < frame.height)), True)
+            frame = frame.with_columns(mask)
         for v, m in frame.select("VENDOR", "MODEL").unique().iter_rows():
             if v and m and (v, m) not in self._devices:
                 self._devices[(v, m)] = tac_for(v, m)
@@ -240,18 +254,25 @@ class Replicator:
 
     def _expand(self, frame: pl.DataFrame, series: str, locs, first: tuple[str, str]):
         sc = self.scope
-        cols = frame.columns
+        norep = "_norep" in frame.columns
+        cols = [c for c in frame.columns if c != "_norep"]
         key = lambda e, c: pl.concat_str([pl.col(e).cast(pl.String), pl.lit("-"), pl.col(c).cast(pl.String)])  # noqa: E731
         stay = key(*first).is_in(list(sc.cells))
         if "LAST_ENB_ID" in cols:
             stay = stay | key("LAST_ENB_ID", "LAST_CELL_ID").is_in(list(sc.cells))
-        base = frame.with_columns(stay.fill_null(False).alias("_stay"), pl.int_range(pl.len()).alias("_row"))
-        apps = self._app_table(frame) if "APP_GROUP_CODE" in cols else None
+        stay = stay.fill_null(False)
+        # 주입이 새로 더한 호(`_norep`)는 원본 한 벌만 — 쌍둥이 재료에서 뺀다
+        seed = frame.filter(~pl.col("_norep")).select(cols) if norep else frame
+        base = seed.with_columns(stay.alias("_stay"), pl.int_range(pl.len()).alias("_row"))
+        apps = self._app_table(seed) if "APP_GROUP_CODE" in cols else None
         dev = self._device_table() if "IMEI" in cols else None
-        yield frame
+        slot = frame.get_column("EVENT_TIME")[0] if "EVENT_TIME" in cols and frame.height else None
+        past = self._past(series, slot)
+        self.keep(series, frame)
+        yield frame.select(cols)
         for lo in range(1, self.k, self.chunk):
-            ks = pl.DataFrame({"k": list(range(lo, min(self.k, lo + self.chunk)))}, schema={"k": pl.Int32})
-            x = base.join(ks, how="cross")
+            ks = list(range(lo, min(self.k, lo + self.chunk)))
+            x = pl.concat([self._twin_source(base, past.get(k), k, stay, slot) for k in ks], how="vertical")
             x = self._ids(x, dev)
             x = self._cells(x, locs)
             if apps is not None:
@@ -261,6 +282,68 @@ class Replicator:
             x = self._times(x, series)
             yield x.select(cols)
             del x
+
+    # -- 쌍둥이는 k 분 늦은 씨앗 (2026-12-09) -------------------------------
+    #
+    # 같은 분 씨앗을 베끼면 쌍둥이의 처리 시간 · 저속 여부가 씨앗과 거의 같다(±5%) — 한 칸에 같은 씨앗의 쌍둥이가 겹치면
+    # 서로 독립이 아닌 사람을 독립으로 세어 판정 점수(z)의 흔들림이 1.0 → 1.18 로 커졌다(에스터 12-09 · U-15 저속 비율 잡음
+    # 1시간 9 → 42건). 사용자 「현재 시간의 복제본을 굳이 현재 시간에 둘 필요가 없다」 — 쌍둥이 k 는 **k 분 전 씨앗**을 쓴다.
+    # 시각 칸(epoch)은 정확히 k 분 당겨 지금 분 안에 넣고 분 귀속 칸은 지금 분이다. 쌍둥이 k 는 분마다 같은 지연이라 세션 ·
+    # 이동이 씨앗의 k 분 늦은 모습으로 이어진다. **장애 범위(`Scope`) 안의 기록은 지금 분 씨앗만** 쓴다 — 지난 분은 장애 전
+    # 모습이라 장애가 묽어진다. 그래서 지난 분 표에서는 지금 범위 안 셀의 기록을 빼고, 지금 분의 범위 안 기록을 더한다.
+    # 지난 분이 없으면(시작 · 재시작 · 빈 분) 지금 분 씨앗을 쓴다(옛 동작)
+
+    def _past(self, series: str, slot) -> dict:
+        """계열의 지난 씨앗 표를 ``{k: 표}`` 로 — k 분 전이 있는 것만. 그리고 이번 분 씨앗을 보관에 넣는다(최근 K−1 분)"""
+        if not self.lag or slot is None:
+            return {}
+        from datetime import timedelta
+        hist = self._hist.setdefault(series, [])
+        have = {t: f for t, f in hist}
+        out = {k: have[slot - timedelta(minutes=k)] for k in range(1, self.k) if slot - timedelta(minutes=k) in have}
+        return out
+
+    def keep(self, series: str, frame: pl.DataFrame) -> None:
+        """이번 분 씨앗(주입이 더한 호 뺀 것)을 보관한다 — 다음 분들의 쌍둥이 재료"""
+        if not self.lag or self.k <= 1 or not frame.height or "EVENT_TIME" not in frame.columns:
+            return
+        if "_norep" in frame.columns:
+            frame = frame.filter(~pl.col("_norep")).drop("_norep")
+        if not frame.height:            # 그 분이 전부 주입이 더한 콜이면 보관할 씨앗이 없다
+            return
+        slot = frame.get_column("EVENT_TIME")[0]
+        hist = [(t, f) for t, f in self._hist.get(series, []) if t != slot] + [(slot, frame)]
+        self._hist[series] = sorted(hist, key=lambda tf: tf[0])[-max(0, self.k - 1):] if self.k > 1 else []
+
+    def _twin_source(self, base: pl.DataFrame, past: pl.DataFrame | None, k: int, stay: pl.Expr, slot) -> pl.DataFrame:
+        """쌍둥이 k 의 재료 — k 분 전 씨앗(범위 밖 기록만, 시각 k 분 당김) + 지금 분 씨앗의 범위 안 기록. 없으면 지금 분 씨앗"""
+        kk = pl.lit(k, dtype=pl.Int32).alias("k")
+        if past is None:
+            return base.with_columns(kk)
+        now_in = base.filter(pl.col("_stay"))
+        old = past.with_columns(stay.alias("_stay")).filter(~pl.col("_stay"))
+        old = self._shift_epoch(old, 60.0 * k).with_columns(pl.lit(slot).cast(base.schema["EVENT_TIME"]).alias("EVENT_TIME"))
+        # 행 번호는 씨앗 순번을 못 읽는 기록의 결정론 수(`_ids`)다 — 지난 분 표 안에서 다시 매긴다(지금 분 것과 겹치지 않게 뒤로)
+        old = old.with_columns((pl.int_range(pl.len()) + base.height).alias("_row"))
+        return pl.concat([now_in.with_columns(kk), old.select(base.columns).with_columns(kk)], how="vertical")
+
+    @staticmethod
+    def _shift_epoch(x: pl.DataFrame, sec: float) -> pl.DataFrame:
+        """epoch 시각 칸(이름이 ``…TIME`` 이고 값이 1e9 초 넘는 것)을 ``sec`` 초 뒤로 — 0 · 빈 값 · 길이 · 측정값 칸은 그대로"""
+        sets = []
+        for c, dt in x.schema.items():
+            u = c.upper()
+            if not u.endswith("TIME") or c == "EVENT_TIME" or c in JITTER_COLS or "DURATION" in u or "RTT" in u \
+                    or "THROUGHPUT" in u:
+                continue
+            v = pl.col(c).cast(pl.Float64, strict=False)
+            hit = v.is_not_null() & (v > 1e9)
+            if dt == pl.String:
+                # 문자열 epoch 는 `_times` 와 같은 꼴로 쓴다(반올림 6자리 → 문자열)
+                sets.append(pl.when(hit).then((v + sec).round(6).cast(pl.String)).otherwise(pl.col(c)).alias(c))
+            elif dt.is_float() or dt.is_integer():
+                sets.append(pl.when(hit).then((v + sec).cast(dt)).otherwise(pl.col(c)).alias(c))
+        return x.with_columns(sets) if sets else x
 
     @staticmethod
     def _h(salt: int) -> pl.Expr:

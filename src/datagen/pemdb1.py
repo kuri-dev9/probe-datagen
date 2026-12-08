@@ -3676,13 +3676,17 @@ class PemdbGen:
                 # 200호 기준 × 6 = 1,200호로 굳었다(84배 · 리오 실측). 자연재해는 이제 하한을 채우지
                 # 않지만, 같은 셀에 다른 장애의 하한이 걸려도 배율 기준이 흔들리지 않게 남긴다
                 natural = collections.Counter(landed)
-                yield from self._floor_drafts(minute, active, landed, suppress,
-                                              ts, slot_start, force_ct)
+                for x in self._floor_drafts(minute, active, landed, suppress,
+                                            ts, slot_start, force_ct):
+                    added_ids.add(id(x[0]))
+                    yield x
                 for sub, cell in crowd_now:
                     yield gen.base_lte_call(ts, slot_start, at=(sub, cell))
                 # 자연재해 호 폭주 — 더한 호의 절차는 `force_ct` 가 정한다(음성·발신 쪽으로)
-                yield from self._surge_drafts(minute, active, landed, n_calls,
-                                              ts, slot_start, force_ct, natural, emergency)
+                for x in self._surge_drafts(minute, active, landed, n_calls,
+                                            ts, slot_start, force_ct, natural, emergency):
+                    added_ids.add(id(x[0]))
+                    yield x
                 # SA 폴백(17번) — 숨은 5G 단말이 들어오는 TAU·Attach 와, 들어온 단말의 호
                 yield from self._sa_fallback_drafts(minute, active, n_calls, ts,
                                                     slot_start, force_ct, sa_entry)
@@ -3732,6 +3736,10 @@ class PemdbGen:
         sa_entry: dict[int, float] = {}
         #: 추가 가입자 호 — `id(rec)`. U-Plane 세션을 만들지 않는다(`_make_extra_subs`). 재배치로 바뀌기 전에 꺼낸다
         extra_ids: set[int] = set()
+        #: 주입이 **새로 더한** 호(호 폭주 · 판정 하한 채우기) — `id(rec)`. 복제하지 않는다(2026-12-09 사용자 「복제되는 콜은
+        #: 시나리오 주입에 영향 없는 콜만」 · `replicate` 머리말). 몇 번째 행인지를 `last_norep_rows` 에 남긴다
+        added_ids: set[int] = set()
+        self.last_norep_rows = []
         #: 추가 호 동안 바꿔 끼운 공용 난수의 원래 상태 — 호 루프가 끝나면 되돌린다(`extra_drafts`)
         frozen: list = []
         #: 이 분 셀마다 기록을 낸 **원래** 가입자 — 다음 분 행사장 사람 기준(`_people_prev`). 데려온 사람은 빼야 30% 가
@@ -3740,6 +3748,8 @@ class PemdbGen:
         crowd_imsi = {sub.imsi for sub, _ in crowd_now}
         for rec, cell in drafts():
             fct = force_ct.pop(id(rec), None)
+            is_added = id(rec) in added_ids
+            added_ids.discard(id(rec))
             is_extra = id(rec) in extra_ids
             extra_ids.discard(id(rec))
             emg = id(rec) in emergency
@@ -3792,6 +3802,8 @@ class PemdbGen:
             # (`scenarios.fit_minute` · 장애 종류와 무관하게 모든 호에 건다 · 평시엔 0건이다)
             _scenarios.fit_minute(rec, slot_start, lo_down)
             vals = rec.values
+            if is_added:
+                self.last_norep_rows.append(len(out))
             out.append(vals)
             # 추가 가입자는 세지 않는다 — 세션을 열지 않아 데이터를 쓰는 사람이 아니고, 데려오는 사람은 세션을 연다(12-07)
             if vals[i_imsi] not in crowd_imsi and not is_extra:
@@ -5134,7 +5146,7 @@ class PemdbWriter:
         #: 생성 쪽이 바뀐 것이다.
         self.nulled = 0
 
-    def write_xdr(self, ts: datetime, rows: list[list[str]]) -> int:
+    def write_xdr(self, ts: datetime, rows: list[list[str]], norep=None) -> int:
         """C-Plane 한 분을 **Parquet 파일로** 쓴다 — 구간 멱등이다.
 
         구 구현은 `DELETE` + `INSERT` 로 멱등을 얻었다. 지금은 그 분의 파일을
@@ -5163,7 +5175,7 @@ class PemdbWriter:
         절단·계수를 polars 식으로 컬럼당 한 번 돌린다(`write_uplane` 이 같은
         이유로 그렇게 바뀌었다).
         """
-        frames = self._xdr_frames(ts, rows)
+        frames = self._xdr_frames(ts, rows, norep)
         if self.replicator is not None and self.replicator.k > 1:
             # 복제 — 쌍둥이 묶음마다 조각으로 이어 쓴다(K배 표를 한 번에 모으지 않는다 · `write_minute_parts`)
             n = raw_parquet.write_minute_parts(self.cplane_root, CPLANE_SERIES, ts, frames)
@@ -5172,7 +5184,7 @@ class PemdbWriter:
         self._purge_cplane()
         return n
 
-    def start_xdr(self, ts: datetime, rows: list[list[str]]):
+    def start_xdr(self, ts: datetime, rows: list[list[str]], norep=None):
         """C-Plane 한 분을 **뒤에서** 임시 파일까지 쓰기 시작한다 — `finish_xdr` 가 기다렸다가 제 이름으로 바꾼다(2026-12-09).
 
         분당 100만 콜(×8)에서 gen 한 분이 47~56초였다. 그중 C-Plane 복제 · 쓰기는 polars · pyarrow 가 하고 GIL 을 놓으므로,
@@ -5184,7 +5196,7 @@ class PemdbWriter:
             self._xdr_frames(ts, [])
         ex = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cplane-write")
         fut = ex.submit(lambda: raw_parquet.stage_minute(self.cplane_root, CPLANE_SERIES, ts,
-                                                         self._xdr_frames(ts, rows)))
+                                                         self._xdr_frames(ts, rows, norep)))
         ex.shutdown(wait=False)
         return fut
 
@@ -5208,7 +5220,7 @@ class PemdbWriter:
             raw_parquet.purge(self.cplane_root, CPLANE_SERIES,
                               self.cplane_retain_minutes)
 
-    def _xdr_frames(self, ts: datetime, rows: list[list[str]]):
+    def _xdr_frames(self, ts: datetime, rows: list[list[str]], norep=None):
         """C-Plane 한 분의 프레임(복제 전) — 절단 · 민감 필드 비우기 · 분 귀속 컬럼까지. 복제가 켜져 있으면 조각 반복자"""
         if self.cplane_root is None:
             raise RuntimeError(
@@ -5249,7 +5261,8 @@ class PemdbWriter:
             pl.lit(ts).cast(pl.Datetime("us")).alias(CPLANE_SLOT)
         ).select(self.map.columns)
         if self.replicator is not None and self.replicator.k > 1:
-            return self.replicator.iter_cplane(frame)
+            # ``norep`` — 주입이 새로 더한 호(`PemdbGen.last_norep_rows`)는 복제하지 않는다
+            return self.replicator.iter_cplane(frame, norep=norep)
         return frame
 
     def write_uplane(self, ts: datetime, series: str, rows: list[list[str]],
