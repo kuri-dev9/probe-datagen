@@ -114,9 +114,10 @@ def fault_scope(pgen, minute: int) -> Scope:
         core.update(gen.near_cells(i))
     out.cells.update(gen.cells[i].cell_key for i in core)
     # 소등 B(`shift_to`)는 평소 셀 목록 밖이다(`PemdbGen.standby`) — 셀 키를 직접 넣는다
-    for c in getattr(pgen, "standby", None) or ():
-        if any(sc.covers(minute) and str(sc.target.shift_to) == str(c.enb_id) for sc in gen.scenarios):
-            out.cells.add(c.cell_key)
+    # `standby` 는 eNB → 셀 목록 사전이다(`PemdbGen.__init__`) — 키가 eNB 다
+    for enb, cells in (getattr(pgen, "standby", None) or {}).items():
+        if any(sc.covers(minute) and str(sc.target.shift_to) == str(enb) for sc in gen.scenarios):
+            out.cells.update(c.cell_key for c in cells)
     return out
 
 
