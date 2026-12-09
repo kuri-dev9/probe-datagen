@@ -204,6 +204,9 @@
                 box-shadow:0 0 0 3px rgba(229,83,75,.22);
                 animation:lamp 1.1s ease-in-out infinite; }
   @keyframes lamp { 0%,100% { opacity:1 } 50% { opacity:.4 } }
+  /* 방금 주입·등록한 줄(`FNEW`) — 목록에 생긴 것을 눈으로 찾게 잠시 밝힌다. 폴링이 1초마다 줄을 다시
+     그리므로 애니메이션이 아니라 고정 배경이다(애니메이션은 매초 처음부터 다시 돈다) */
+  #rows tr.fnew td { background:rgba(216,162,42,.28); }
   .chart { width:100%; height:204px; display:block; }
   /* 툴팁은 SVG 밖 div 다 — SVG 안에 그리면 viewBox 가
      preserveAspectRatio="none" 로 늘어나 글자가 가로로 찌그러진다. */
@@ -961,6 +964,19 @@ async function poll() {
 // 보던 쪽은 유지한다(새 장애가 들어오면 1쪽 맨 위에 붙는다)
 const FAULT_MAX = 1000, FAULT_PAGE = 30;
 let FAULTS = [], FPAGE = 0;
+// ── 방금 건 장애를 목록에서 보이게(2026-12-09 사용자 「주입 눌러도 화면에 바뀌는 게 없다」) ──────────
+// 줄은 원래도 다음 폴링에 생겼다. 다만 목록이 주입 칸 아래(첫 화면 밖)에 있고, 정렬·쪽을 바꿔 둔 채면
+// 새 줄이 1쪽 맨 위가 아니라 보이지 않았다. 걸고 나면 ID 내림차순 1쪽으로 돌리고, 목록으로 내려가 그 줄을 밝힌다.
+// 표시용 줄을 따로 만들지 않는다 — 밝히는 것은 DB 에서 읽어 온 그 행이다
+//: 밝힘을 유지하는 시간(ms) — 목록까지 내려가 눈으로 찾을 만큼
+const FNEW_MS = 8000;
+let FNEW = new Set(), FNEW_UNTIL = 0;
+async function showNewFaults(ids) {
+  FNEW = new Set(ids.map(Number)); FNEW_UNTIL = Date.now() + FNEW_MS;
+  FSORT = {k: "id", dir: -1}; FPAGE = 0;
+  await poll();
+  $("flist").scrollIntoView({behavior: "smooth", block: "start"});
+}
 
 // **주입 칸과 같은 이름을 쓴다** — 주입 칸은 시나리오("2. 무선 구간 열화")로
 // 고르는데 목록은 kind 라벨로 적어서, 같은 kind 를 여러 번호가 쓰면(1/18)
@@ -1206,6 +1222,7 @@ function renderHead() {
 // 행마다 날짜를 들고 있게 했다. 연도는 툴팁에 있다
 const mdhm = s => s ? String(s).replace("T", " ").slice(5, 16) : "—";
 
+const isNew = f => Date.now() < FNEW_UNTIL && FNEW.has(f.fault_id);
 function renderFaults() {
   renderHead();
   const col = FCOLS.find(c => c.k === FSORT.k);
@@ -1239,7 +1256,7 @@ function renderFaults() {
          + (mm ? `<div class="memo">${esc(mm)}</div>` : "") + "</td>";
   };
   let html = view.map(f => `
-      <tr class="${shownStatus(f)}" data-fid="${f.fault_id}">
+      <tr class="${shownStatus(f)}${isNew(f) ? " fnew" : ""}" data-fid="${f.fault_id}">
         ${td(f.fault_id)}
         ${nameTd(f)}
         ${td(targetShown(f), targetShown(f) + "\n" + T("대상 원문") + " " + targetText(f))}
@@ -1323,7 +1340,7 @@ async function inject(ev) {
     const w = (LANG === "ja" && j.warnings_ja) || j.warnings || [];
     if (w.length) { m.className = "warn"; m.textContent += " · ⚠ " + w.join(" · "); }
     $("note").value = "";
-    poll();
+    showNewFaults([j.fault_id]);
   } catch (e) {
     m.className = "err"; m.textContent = T("주입 실패: ") + e.message;
   }
@@ -1468,7 +1485,7 @@ async function autoRegister() {
       {n: ids.length, id: AUTO.plan_id, f: ids[0], l: ids[ids.length - 1],
        a: autoHm((left[0] || sl[0]).start_ts), b: autoHm(sl[sl.length - 1].start_ts)})
     + (r.j.skipped ? " · " + T("시각이 지나 뺀 회차 {n}건", {n: r.j.skipped}) : ""));
-  AUTO = null; autoCount(); poll();
+  AUTO = null; autoCount(); showNewFaults(ids);
 }
 async function autoCancel() {
   if (!confirm(T("자동 주입으로 건 시작 전 회차를 모두 취소할까요? (진행 중인 회차와 직접 건 대기는 그대로)"))) return;
