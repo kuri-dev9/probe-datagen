@@ -278,7 +278,11 @@ export async function open(opt) {
   let data;
   try {
     const get = p => fetch(`/api/replay/${fid}/${p}`).then(r => r.json());
-    const [tl, ta, rt] = await Promise.all([get('timeline'), get('timelapse'), get('route')]);
+    // 노선 흐름(`route`)은 노선 주입(target `ROUTE…`)일 때만 받는다 — 아래 `routeOk`·`onRoute` 도 그때만 쓴다. 서버 계산이
+    // 11~13초·1.4MB 라 늘 받으면 그동안 3D 가 열리지 않았다(12-09 사용자 「3D 재생이 왜 이리 오래 걸려」, F-934 13.2초).
+    // 2D 재생(`map.html` `rpStart`)도 노선 장애일 때만 받는다
+    const wantRoute = /^ROUTE/i.test(String(opt.target || ''));
+    const [tl, ta, rt] = await Promise.all([get('timeline'), get('timelapse'), wantRoute ? get('route') : Promise.resolve({})]);
     if (ta.error || !ta.frames || !ta.frames.length) throw new Error(ta.error || T('재생할 프레임이 없습니다'));
     data = { tl, ta, rt };
   } catch (e) {
@@ -317,7 +321,11 @@ export async function open(opt) {
   const onRoute = /^ROUTE/i.test(String(opt.target || '')) && !!(rt.track && rt.track.ring && rt.track.ring.length);
   const ring = onRoute ? rt.track.ring : [];
   const lineName = onRoute && rt.routes && rt.routes[0] ? rt.routes[0].name : '';
-  const fc = ta.cells.filter(c => lit.has(c.key));
+  // 좌표가 없는 셀(셀 마스터에 위치가 없음)은 그릴 수 없다 — 범위 계산에 null 이 들어가면 원점이 NaN 이 되어 **화면 전체가
+  // 비었다**(12-09 F-934: 켜진 493셀 중 318셀이 좌표 없음 · 시각만 흐르고 지도·기둥이 안 나옴). 빼되 숨기지 않고 범례에 수를 적는다
+  const hasLL = c => Number.isFinite(c.lon) && Number.isFinite(c.lat);
+  const fcAll = ta.cells.filter(c => lit.has(c.key));
+  const fc = fcAll.filter(hasLL), noLL = fcAll.length - fc.length;
   // 범위 — 지도 「전체 보기」와 같은 방식: 1~99% 분위 띠(폭만큼 여유) 밖의 동떨어진 셀은 범위에서 뺀다(그리기는 한다)
   const band = v => { const a = [...v].sort((p, q) => p - q), q0 = a[Math.floor(a.length * .01)], q1 = a[Math.ceil(a.length * .99) - 1], w = (q1 - q0) || .01; return [q0 - w, q1 + w]; };
   const [ox0, ox1] = fc.length ? band(fc.map(c => c.lon)) : [0, 0], [oy0, oy1] = fc.length ? band(fc.map(c => c.lat)) : [0, 0];
@@ -798,6 +806,7 @@ export async function open(opt) {
   // 범례·범위 안내 — 이 장면에 있는 것만
   if (!trains.length) $('.r3d-leg .tr').parentNode.remove();
   if (noCell) { const d = document.createElement('div'); d.className = 'r3d-note'; d.textContent = expired ? expMsg : T('장애를 주입했지만 이상으로 잡힌 셀이 없습니다 — 노선과 열차만 보여 줍니다'); wrap.appendChild(d); }
+  if (noLL) { const d = document.createElement('div'); d.className = 'n'; d.textContent = T('좌표 없음 {n}셀 — 셀 위치가 없어 그리지 못했습니다', { n: noLL }); $('.r3d-leg').appendChild(d); }
   if (outN) { const d = document.createElement('div'); d.className = 'n'; d.textContent = T('화면 밖 {n}셀 — 동떨어져 있어 범위에서 뺐습니다', { n: outN }); $('.r3d-leg').appendChild(d); }
 
   // ── 분마다 숫자 — 추이 그래프·자막이 같이 쓴다 ─────────────────────────────────
