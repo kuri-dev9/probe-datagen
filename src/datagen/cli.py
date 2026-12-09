@@ -1222,7 +1222,9 @@ def _replicator(gen, pem: dict, k: int):
     print(f"  복제기 — K={k} · 쌍둥이 순번 걸음 {stride:,}", flush=True)
     # NR 가능 여부(eNB 고정)를 묶음 열쇠에 넣는다 — 안 넣으면 NR 불가 eNB 의 5G 기록이 NR 가능 셀로 가 N-02 가 흔들린다(`replicate` 머리말)
     return R.Replicator(gen.gen.cells, k, stride, chunk=int(pem.get("replicate_chunk", 2)), nr_on=gen._nr_on,
-                        lag=bool(pem.get("replicate_lag", True)))
+                        lag=bool(pem.get("replicate_lag", True)),
+                        app_mix=bool(pem.get("replicate_app_mix", False)),
+                        lag_fresh=bool(pem.get("replicate_lag_fresh", True)))
 
 
 class _ScaleState:

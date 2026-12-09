@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import zlib
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 import polars as pl
 
@@ -159,7 +160,8 @@ class Replicator:
     """씨앗 한 분의 프레임을 K배로(머리말). ``stride`` 는 씨앗 순번의 상한보다 커야 한다 — 쌍둥이 순번이 씨앗 · 다른
     쌍둥이와 겹치지 않는다. ``chunk`` 는 한 번에 펼칠 쌍둥이 수(최대 메모리)"""
 
-    def __init__(self, cells, k: int, stride: int, chunk: int = 4, nr_on=None, lag: bool = True):
+    def __init__(self, cells, k: int, stride: int, chunk: int = 4, nr_on=None, lag: bool = True,
+                 app_mix: bool = False, lag_fresh: bool = True):
         if k < 1:
             raise RuntimeError(f"replicate_k 는 1 이상이다: {k}")
         if (int(stride) + 10) * k >= _MSIN_MOD:
@@ -177,8 +179,15 @@ class Replicator:
         self._devices: dict[tuple[str, str], str] = {}
         #: 계열 → [(분 시각, 씨앗 표)] — 쌍둥이 k 가 k 분 전 씨앗을 쓴다(`_expand` · 「쌍둥이는 k 분 늦은 씨앗」). 최근 K−1 분만
         self._hist: dict[str, list] = {}
+        #: 분 → 그 분에 걸려 있던 주입 범위(`lag_fresh`). 계열과 무관하게 분마다 하나다
+        self._scopes: dict = {}
         #: 지난 분을 쓰나(`pemdb1.replicate_lag` · 기본 켬). 끄면 옛 동작(같은 분 씨앗)
         self.lag = bool(lag)
+        #: 쌍둥이 앱을 같은 분류 안 다른 앱으로 섞나(`pemdb1.replicate_app_mix` · 기본 끔 · 2026-12-10 F-962). 켜면 옛 동작
+        self.app_mix = bool(app_mix)
+        #: 지난 분 씨앗 가운데 **그때 범위**에 든 기록도 지금 분 씨앗으로 바꾸나(`pemdb1.replicate_lag_fresh` · 기본 켬 ·
+        #: 2026-12-10 F-961). 끄면 지금 범위의 셀만 바꾼다(옛 동작)
+        self.lag_fresh = bool(lag_fresh)
 
     # -- 셀 대응 ------------------------------------------------------------
 
@@ -312,15 +321,15 @@ class Replicator:
         # 주입이 새로 더한 호(`_norep`)는 원본 한 벌만 — 쌍둥이 재료에서 뺀다
         seed = frame.filter(~pl.col("_norep")).select(cols) if norep else frame
         base = seed.with_columns(stay.alias("_stay"), pl.int_range(pl.len()).alias("_row"))
-        apps = self._app_table(seed) if "APP_GROUP_CODE" in cols else None
+        apps = self._app_table(seed) if ("APP_GROUP_CODE" in cols and self.app_mix) else None
         dev = self._device_table() if "IMEI" in cols else None
         slot = frame.get_column("EVENT_TIME")[0] if "EVENT_TIME" in cols and frame.height else None
         past = self._past(series, slot)
-        self.keep(series, frame)
+        self.keep(series, frame, sc)
         yield frame.select(cols)
         for lo in range(1, self.k, self.chunk):
             ks = list(range(lo, min(self.k, lo + self.chunk)))
-            x = pl.concat([self._twin_source(base, past.get(k), k, stay, slot) for k in ks], how="vertical")
+            x = pl.concat([self._twin_source(base, past.get(k), k, stay, slot, cols) for k in ks], how="vertical")
             x = self._ids(x, dev)
             x = self._cells(x, locs)
             if apps is not None:
@@ -345,13 +354,12 @@ class Replicator:
         """계열의 지난 씨앗 표를 ``{k: 표}`` 로 — k 분 전이 있는 것만. 그리고 이번 분 씨앗을 보관에 넣는다(최근 K−1 분)"""
         if not self.lag or slot is None:
             return {}
-        from datetime import timedelta
         hist = self._hist.setdefault(series, [])
         have = {t: f for t, f in hist}
         out = {k: have[slot - timedelta(minutes=k)] for k in range(1, self.k) if slot - timedelta(minutes=k) in have}
         return out
 
-    def keep(self, series: str, frame: pl.DataFrame) -> None:
+    def keep(self, series: str, frame: pl.DataFrame, scope: Scope | None = None) -> None:
         """이번 분 씨앗(주입이 더한 호 뺀 것)을 보관한다 — 다음 분들의 쌍둥이 재료"""
         if not self.lag or self.k <= 1 or not frame.height or "EVENT_TIME" not in frame.columns:
             return
@@ -362,18 +370,57 @@ class Replicator:
         slot = frame.get_column("EVENT_TIME")[0]
         hist = [(t, f) for t, f in self._hist.get(series, []) if t != slot] + [(slot, frame)]
         self._hist[series] = sorted(hist, key=lambda tf: tf[0])[-max(0, self.k - 1):] if self.k > 1 else []
+        self._scopes[slot] = scope or Scope()
+        # K 분 동안 둔다 — 보관 표(K−1 분)보다 한 분 길다. 이 분의 쌍둥이가 k=K−1 분 전 범위를 `keep` 뒤에 찾는다
+        self._scopes = {t: v for t, v in self._scopes.items() if t > slot - timedelta(minutes=self.k)}
 
-    def _twin_source(self, base: pl.DataFrame, past: pl.DataFrame | None, k: int, stay: pl.Expr, slot) -> pl.DataFrame:
-        """쌍둥이 k 의 재료 — k 분 전 씨앗(범위 밖 기록만, 시각 k 분 당김) + 지금 분 씨앗의 범위 안 기록. 없으면 지금 분 씨앗"""
+    def _twin_source(self, base: pl.DataFrame, past, k: int, stay: pl.Expr, slot, cols=None) -> pl.DataFrame:
+        """쌍둥이 k 의 재료 — k 분 전 씨앗(범위 밖 기록만, 시각 k 분 당김) + 지금 분 씨앗의 범위 안 기록. 없으면 지금 분 씨앗.
+
+        **「범위」는 지금 범위와 그 지난 분의 범위를 합친 것이다**(`lag_fresh` · 2026-12-10). 전에는 지금 범위의 셀만 봤다 —
+        03:24 에 1분 돌고 취소된 14번(기종 대상 · F-959)의 접속 실패가 03:25~03:27 쌍둥이로 세 분 더 나왔고(그때 범위였으나
+        지금은 범위 밖), 기종 · 앱 대상 장애는 지금 범위여도 지난 분(장애 전) 기록이 섞여 묽어졌다. 그때든 지금이든 범위에
+        든 기록은 지금 분 씨앗만 쓴다 — 지금 장애 중이면 장애 모습, 이미 끝났으면 정상 모습이다"""
         kk = pl.lit(k, dtype=pl.Int32).alias("k")
         if past is None:
             return base.with_columns(kk)
-        now_in = base.filter(pl.col("_stay"))
-        old = past.with_columns(stay.alias("_stay")).filter(~pl.col("_stay"))
+        then = self._scopes.get(slot - timedelta(minutes=k)) if slot is not None else None
+        if self.lag_fresh:
+            cols = cols or [c for c in base.columns if not c.startswith("_")]
+            m_now = self._scope_mask(cols, self.scope) | stay
+            m = m_now | self._scope_mask(cols, then) if then is not None else m_now
+            now_in = base.filter(pl.col("_stay") | m)
+            old = past.with_columns(stay.alias("_stay")).filter(~(pl.col("_stay") | m))
+        else:
+            now_in = base.filter(pl.col("_stay"))
+            old = past.with_columns(stay.alias("_stay")).filter(~pl.col("_stay"))
         old = self._shift_epoch(old, 60.0 * k).with_columns(pl.lit(slot).cast(base.schema["EVENT_TIME"]).alias("EVENT_TIME"))
         # 행 번호는 씨앗 순번을 못 읽는 기록의 결정론 수(`_ids`)다 — 지난 분 표 안에서 다시 매긴다(지금 분 것과 겹치지 않게 뒤로)
         old = old.with_columns((pl.int_range(pl.len()) + base.height).alias("_row"))
         return pl.concat([now_in.with_columns(kk), old.select(base.columns).with_columns(kk)], how="vertical")
+
+    @staticmethod
+    def _scope_mask(cols, sc: Scope | None) -> pl.Expr:
+        """이 범위(셀 · 기종 · 앱 · 분류 · 도메인)에 든 기록 — 그 계열에 있는 칸만 본다. 범위가 비면 거짓"""
+        m = pl.lit(False)
+        if sc is None:
+            return m
+        key = lambda e, c: pl.concat_str([pl.col(e).cast(pl.String), pl.lit("-"), pl.col(c).cast(pl.String)])  # noqa: E731
+        if sc.cells:
+            for e, c in (("FIRST_ENB_ID", "FIRST_CELL_ID"), ("LAST_ENB_ID", "LAST_CELL_ID"), ("ENB_ID", "CELL_ID")):
+                if e in cols and c in cols:
+                    m = m | key(e, c).is_in(list(sc.cells))
+        if sc.models and "VENDOR" in cols and "MODEL" in cols:
+            m = m | pl.concat_str(["VENDOR", "MODEL"], separator="/").is_in([f"{v}/{md}" for v, md in sc.models])
+        if sc.apps and "APP_ID" in cols:
+            m = m | pl.col("APP_ID").cast(pl.String).is_in(list(sc.apps))
+        if sc.groups and "APP_GROUP_CODE" in cols:
+            m = m | pl.col("APP_GROUP_CODE").cast(pl.String).is_in(list(sc.groups))
+        for h in sc.hosts or ():
+            for c in ("HOST", "HOST_SITE", "QUERY_NAME", "CLIENT_HELLO_DOMAIN"):
+                if c in cols:
+                    m = m | pl.col(c).str.contains(h, literal=True)
+        return m.fill_null(False)
 
     @staticmethod
     def _shift_epoch(x: pl.DataFrame, sec: float) -> pl.DataFrame:
