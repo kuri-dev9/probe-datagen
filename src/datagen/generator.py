@@ -2127,7 +2127,9 @@ class Generator:
             rec.set("UplinkWindowCloseCount", smp.categorical("UplinkWindowCloseCount", "0"))
             rec.set("DnlinkWindowCloseCount", smp.categorical("DnlinkWindowCloseCount", "0"))
             rec.set("SynFirstTime", f"{t - 4.0:.6f}")
-            if rec.get("SynCount") != "0" and rng.random() < 0.985:
+            # 연결이 맺어지는 몫 — U-01(TCP 연결 성공률)의 평시다. 0.985 였을 때 평시 98.4% 로 실제 망(99.5% 이상)보다 낮았다
+            # (12-09 사용자 「평시 성공률은 높아야 한다」 · 에스터 전수 조사). 난수를 뽑는 자리 · 순서는 그대로다
+            if rec.get("SynCount") != "0" and rng.random() < 0.998:
                 rec.set("SynAckFirstTime", f"{t - 3.94:.6f}")
                 rec.set("AckTime", f"{t - 3.90:.6f}")
             rec.set("ClientHelloDomain", "." + smp.domain())
