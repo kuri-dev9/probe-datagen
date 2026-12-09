@@ -96,22 +96,32 @@ def fault_scope(pgen, minute: int) -> Scope:
     for i, c in enumerate(gen.cells):
         by_enb.setdefault(str(c.enb_id), []).append(i)
     core: set[int] = set()
+    #: 주변 셀(`near_cells`)까지 범위로 넓힐 셀 — **콜을 다른 셀로 옮겨 놓는 종류의 대상만**(2026-12-09 서버 1회차 F-935).
+    #: 5G 접속 불량처럼 기록 칸만 바꾸는 종류까지 반경 1km 를 범위로 잡으면 그 안 셀의 쌍둥이가 섞이지 못하고 제자리에
+    #: 쌓여(×4 = 자기 콜 4배) 넣지 않은 「통화 몰림」이 잡혔다. 옮기는 종류는 등록부에서 가져온다 — 셀 배율(`BOOSTERS`) ·
+    #: 재배치(`RELOCATORS`) · 데려온 사람(`PemdbGen.CROWD_KINDS`). 손으로 적은 목록을 두지 않는다
+    movers = _mover_kinds(pgen)
+    spread: set[int] = set()
     for sc in gen.scenarios:
         if not sc.covers(minute):
             continue
         t = sc.target
+        mine: set[int] = set()
         for k in sc.active_cells(minute) or ():
             if k in idx_of:
-                core.add(idx_of[k])
+                mine.add(idx_of[k])
             out.cells.add(k)
         for a, b in t.cell_pairs or ():
             for k in (a, b):
                 if k in idx_of:
-                    core.add(idx_of[k])
+                    mine.add(idx_of[k])
                 out.cells.add(k)
         for e in (t.enb_id, t.shift_to):
             if e is not None:
-                core.update(by_enb.get(str(e), ()))
+                mine.update(by_enb.get(str(e), ()))
+        core |= mine
+        if getattr(sc, "kind", None) in movers:
+            spread |= mine
         if t.vendor_model:
             out.models.add(tuple(t.vendor_model))
         if t.app_id:
@@ -121,7 +131,7 @@ def fault_scope(pgen, minute: int) -> Scope:
         for h in (*(t.app_hosts or ()), t.domain):
             if h:
                 out.hosts.add(str(h))
-    for i in list(core):
+    for i in list(spread):
         core.update(gen.near_cells(i))
     out.cells.update(gen.cells[i].cell_key for i in core)
     # 소등 B(`shift_to`)는 평소 셀 목록 밖이다(`PemdbGen.standby`) — 셀 키를 직접 넣는다
@@ -130,6 +140,12 @@ def fault_scope(pgen, minute: int) -> Scope:
         if any(sc.covers(minute) and str(sc.target.shift_to) == str(enb) for sc in gen.scenarios):
             out.cells.update(c.cell_key for c in cells)
     return out
+
+
+def _mover_kinds(pgen) -> frozenset:
+    """콜을 다른 셀로 옮겨 놓는 장애 종류(`fault_scope` 의 주변 셀 넓히기) — 시나리오 등록부에서 모은다"""
+    from . import scenarios as S
+    return frozenset(set(S.BOOSTERS) | set(S.RELOCATORS) | set(getattr(pgen, "CROWD_KINDS", ()) or ()))
 
 
 def cell_group(c, nr_on=None) -> str:
@@ -194,7 +210,39 @@ class Replicator:
                                    pl.when(pl.col("SGG") == "").then(pl.col("CELL")).otherwise(pl.col("CELL2")).alias("CELL2"),
                                    pl.when(pl.col("SGG") == "").then(pl.col("TAC")).otherwise(pl.col("TAC2")).alias("TAC2"))
                      .select("ENB", "CELL", "k", "ENB2", "CELL2", "TAC2"))
+        self._scoped = None
         return True
+
+    def _scoped_cmap(self) -> pl.DataFrame:
+        """이 분 범위(`scope.cells`)를 피해 간 셀 대응 — 범위가 비면 `cmap` 그대로.
+
+        **쌍둥이가 범위 안 셀로 가게 되면 원래 셀에 남기지 않고, 범위 안 셀이 보내던 곳으로 보낸다**(2026-12-09 서버
+        1회차 F-935). 전에는 남겼다 — 장애 주변 셀의 쌍둥이가 제자리에 쌓여 그 셀이 자기 콜의 K배가 됐고(평소 135 →
+        195), 넣지 않은 「통화 몰림」이 잡혔다.
+
+        `cmap` 은 k 마다 묶음 안 1:1 짝짓기다. 범위 안 셀의 쌍둥이는 제자리(`_stay`)라 그 셀이 보내던 곳 하나가 빈다 —
+        막힌 쌍둥이 수와 빈자리 수가 언제나 같다. 그래서 막힌 쌍둥이는 짝을 따라 범위 밖이 나올 때까지 건너가 그 빈자리로
+        간다. 모든 셀이 평소와 같은 몫(K)을 받고, 범위와 무관한 쌍둥이는 하나도 움직이지 않는다. 다음 셀로 미는 방식은
+        범위 바로 뒤 셀에 몫이 겹쳤다(시험 흉내 400 → 700). 묶음 열쇠(시군구 · NR · 장비)는 그대로다"""
+        cells = frozenset(self.scope.cells or ())
+        if not cells:
+            return self.cmap
+        key = (self._sig, self.k, cells)
+        if self._scoped is not None and self._scoped[0] == key:
+            return self._scoped[1]
+        nxt = {(e, c, k): (e2, c2, t2) for e, c, k, e2, c2, t2 in self.cmap.iter_rows()}
+        rows = []
+        for (e, c, k), dst in nxt.items():
+            if f"{e}-{c}" not in cells:
+                hop = 0
+                while f"{dst[0]}-{dst[1]}" in cells and hop < len(nxt):
+                    dst = nxt.get((dst[0], dst[1], k), (e, c, dst[2]))
+                    hop += 1
+            rows.append((e, c, k, *dst))
+        out = pl.DataFrame(rows, schema={"ENB": pl.String, "CELL": pl.String, "k": pl.Int32, "ENB2": pl.String,
+                                         "CELL2": pl.String, "TAC2": pl.String}, orient="row")
+        self._scoped = (key, out)
+        return out
 
     def set_k(self, k: int) -> bool:
         """배수를 실행 중에 바꾼다(2026-12-08 사용자 「gen-ui 에 설정값으로 · 재시작 없이」). 바뀌었으면 True.
@@ -403,10 +451,11 @@ class Replicator:
         for e, c, t in locs:
             if e not in x.columns:
                 continue
-            m = self.cmap.rename({"ENB": e, "CELL": c, "ENB2": "_e2", "CELL2": "_c2", "TAC2": "_t2"})
+            m = self._scoped_cmap().rename({"ENB": e, "CELL": c, "ENB2": "_e2", "CELL2": "_c2", "TAC2": "_t2"})
             x = x.with_columns(pl.col(e).cast(pl.String), pl.col(c).cast(pl.String))
             x = x.join(m, on=[e, c, "k"], how="left")
-            # 장애 범위의 셀로는 옮겨 넣지도 않는다 — 들어오면 그 셀의 건수가 K배를 넘고 비율이 묽어진다
+            # 장애 범위의 셀로는 옮겨 넣지도 않는다 — 들어오면 그 셀의 건수가 K배를 넘고 비율이 묽어진다. 대응표가 이미 범위를
+            # 피해 다음 셀을 골랐다(`_scoped_cmap`) — 이 거름은 묶음 안이 모두 범위라 제자리가 나온 경우의 안전장치다
             into = pl.concat_str([pl.col("_e2"), pl.lit("-"), pl.col("_c2")]).is_in(list(self.scope.cells)).fill_null(False)
             move = ~pl.col("_stay") & pl.col("_e2").is_not_null() & ~into
             sets = [pl.when(move).then(pl.col("_e2")).otherwise(pl.col(e)).alias(e),
