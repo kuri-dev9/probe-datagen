@@ -915,6 +915,7 @@ def cmd_cell_layout(args) -> int:
     try:
         apply_region_override(cfg, conn)
         pem = cfg.get("pemdb1") or {}
+        _apply_scenario_switches(pem)
         cells = P.load_cells(conn, enb_limit=int(pem.get("enb_limit", 0)), locale=pem.get("locale", "kr"),
                              tac_only=bool(pem.get("tac_only", False)), sectors_per_enb=pem.get("sectors_per_enb"),
                              scope=P.Scope.from_cfg(pem.get("scope")))
@@ -1209,6 +1210,13 @@ def _daily_load(conn, ts: datetime, vo_sec: float, cells=None) -> int | None:
     return fid
 
 
+def _apply_scenario_switches(pem: dict) -> None:
+    """장애 주입 스위치를 기동 때 한 번 넣는다 — 바꾸면 gen 재시작"""
+    from . import scenarios as S
+    # 절단을 끊긴 셀 기준으로(8·9번 · eNB 정지). 옛 키 `drop_surge_last_cell`(8번만 있던 이름)도 읽는다 — 새 키가 이긴다
+    S.DROP_LAST_CELL["on"] = bool(pem.get("drop_last_cell", pem.get("drop_surge_last_cell", True)))
+
+
 #: 화면에서 고를 수 있는 배수 상한 — 서버 분당 4만 호 × 25 ≈ 100만(사용자 목표 · 12-08). 생성기 자체 한도는 IMSI 8자리다
 REPLICATE_K_MAX = 25
 
@@ -1358,6 +1366,7 @@ def cmd_run(args) -> int:
         # 보여 주고, 그 어긋남은 IMSI 를 들여다봐야 드러난다.
         apply_region_override(cfg, conn)
         pem = cfg.get("pemdb1") or {}
+        _apply_scenario_switches(pem)
         mapping = P.xdr_mapping(conn, database)
 
         drawable = None
@@ -1836,6 +1845,7 @@ def cmd_pemfill(args) -> int:
         control.ensure_tables(conn)
         apply_region_override(cfg, conn)
         pem = cfg.get("pemdb1") or {}
+        _apply_scenario_switches(pem)
         mapping = P.xdr_mapping()
         print(f"▶ 컬럼 매핑 확인 — C-Plane Parquet {len(mapping.columns)}컬럼 "
               f"({P.CPLANE_SLOT} + 생성기 필드 {len(mapping.columns) - 1})")

@@ -1417,6 +1417,27 @@ def nr_settle(rec: Rec) -> None:
         nr_clear(rec)
 
 
+#: 절단을 **끊긴 셀(마지막 셀)** 기준으로 넣나(2026-12-10 F-956 · 기본 켬). 집계는 절단을 마지막 셀에 센다 — 첫 셀만 보면
+#: 대상 셀에서 멀쩡한 이웃 셀로 전환한 뒤 끊긴 호가 이웃 셀 절단으로 찍혀 정답 밖 셀이 사건에 들어간다.
+#: 8. 연결 끊김 증가(`_ran_drop_surge`) · 9. 무선 품질 저하의 절단 갈래(`_ran_radio`) · eNB 정지 전조(`_enb_s1_outage`) 세 곳이
+#: 같이 쓴다. `rec` 은 mutator 가 돌 때 전환이 이미 반영돼 있다(`pemdb1` 의 `_coerce` → `_apply_handover` 뒤).
+#: `pemdb1.drop_last_cell`(옛 키 `drop_surge_last_cell`)을 cli 가 기동 때 넣는다. 끄면 세 곳 모두 옛 동작(첫 셀 기준)
+DROP_LAST_CELL = {"on": True}
+
+
+def _last_cell_key(rec, cell) -> str:
+    """기록의 마지막 셀 열쇠(`<eNB>-<cell>`) — 전환이 없거나 값이 비었으면 첫 셀이다"""
+    enb, cid = rec.get("Last_eNB_ID"), rec.get("Last_Cell_ID")
+    if enb in (None, "") or cid in (None, ""):
+        return cell.cell_key
+    return f"{enb}-{cid}"
+
+
+def _drops_here(rec, sc, cell) -> bool:
+    """끊긴 셀이 대상 셀인가 — 스위치가 꺼져 있으면 언제나 참(옛 동작: 첫 셀만 본다)"""
+    return not DROP_LAST_CELL["on"] or _last_cell_key(rec, cell) in sc.active_cells_cache
+
+
 def _connected(rec: Rec) -> bool:
     """**연결 후 절단**을 심을 수 있는 호인가 (규칙 C-2·C-4).
 
@@ -1501,8 +1522,9 @@ def _ran_radio(rec, sc, intensity, rng, cell) -> bool:
         # ① 접속 실패 — InitialContextSetup(9, OUT)이 실패한 절차다.
         #    끊을 단계가 없는 절차(TAU 등)면 지연만 남는다
         callflow.inject(rec, "ctxsetup_failure", rng)
-    elif roll < 0.50 and _connected(rec):
-        # ② 연결 후 절단 — 접속은 성공했다. `success_flag` 를 **세우지
+    elif roll < 0.50 and _connected(rec) and _drops_here(rec, sc, cell):
+        # ② 연결 후 절단 — 끊긴 셀(마지막 셀)이 대상 셀일 때만(2026-12-10 · `DROP_LAST_CELL`). 아니면 ③ 지연만으로 간다.
+        #    접속 실패(①)·지연은 첫 셀에서 일어나는 일이라 그대로 둔다 — 접속은 성공했다. `success_flag` 를 **세우지
         #    않는다**(규칙 C-4 — `_connected` 주석) · `121` Radio Connection
         #    With UE Lost
         callflow.drop(rec, 121, rng)
@@ -4309,6 +4331,10 @@ def _enb_s1_outage(rec, sc, intensity, rng, cell) -> bool:
     # `200`(Transport Resource Unavailable)은 전부 서비스 호가 **붙은 뒤**
     # eNB 요청으로 끊긴 꼴이고(First msg 18 · Last msg 23 · `rreq = rel`),
     # 전 구현처럼 Context Setup(msg 9) 실패로 나온 호는 없다.
+    # 끊긴 eNB(마지막 eNB)가 대상 eNB 일 때만 끊는다(2026-12-10 · `DROP_LAST_CELL`). 다른 eNB 로 넘어간 뒤 끊긴 호는
+    # 그 eNB 절단으로 집계된다. 접속 지연(위)은 첫 셀에서 일어나는 일이라 그대로
+    if DROP_LAST_CELL["on"] and not _node_eq(rec.get("Last_eNB_ID") or str(cell.enb_id), sc.target.enb_id):
+        return False
     from . import callflow
     return callflow.drop(rec, 200, rng)
 
@@ -4329,6 +4355,9 @@ def _ran_drop_surge(rec, sc, intensity, rng, cell) -> bool:
     실패(106)도 아니다 — R-20 이 비키지 않는다. 연결되지 않은 호는 건드리지 않는다(`_connected`)
     """
     if cell.cell_key not in sc.active_cells_cache:
+        return False
+    # 끊긴 셀(마지막 셀)이 대상 셀일 때만 끊는다(2026-12-10 F-956 · `DROP_LAST_CELL`)
+    if not _drops_here(rec, sc, cell):
         return False
     if not _connected(rec) or rng.random() >= intensity * 0.60 * 0.30:
         return False
