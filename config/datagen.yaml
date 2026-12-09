@@ -316,6 +316,13 @@ pemdb1:
                                 # 그때는 **이동 가입자밖에 없어** 역 주변 체류가 없다
         lines_dir: data/lines
   success_only: true            # 평시 전부 녹색 — 실패는 fault 주입으로만 만든다
+  # 평소 배경 실패(2026-12-10 사용자 「전체 콜 중 일부를 실패하게 · 3가지 각 1%」) — 시도한 콜 전체 중 그 종류로
+  # 실패하는 몫. **복제가 끝난 최종 기록마다** 따로 정해 셀에 고르게 깔린다(`src/datagen/bgfail.py` 머리말).
+  # 원인 코드 · 해제는 콜 흐름 명세(`config/callflow.yaml` faults)의 것이다. 모두 0 이면 지금과 같다 · 바꾸면 gen 재시작
+  background_fail:
+    s1ap: 0.01                  # 무선 — Initial Context Setup 실패(ctxsetup_failure)
+    emm: 0.01                   # 가입자 — Attach · TAU 거절(emm_reject_attach · emm_reject_tau)
+    s11: 0.01                   # 코어 — 세션 생성 거절 · 재전송 타임아웃(s11_reject* · s11_retry_timeout*)
   # 희소 Call Type 의 **최소 비율**. 실측 그대로 뽑으면 분당 20,000호에서도
   # Attach MT(0.0024%)가 0.5건/분, Detach MO 가 2.8건/분이라 **최소 표본 20**
   # (불변규칙 5)을 어떤 창에서도 못 채운다 — 그 절차가 화면·탐지·RCA 에

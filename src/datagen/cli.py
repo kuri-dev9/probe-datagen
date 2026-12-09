@@ -1215,6 +1215,9 @@ def _apply_scenario_switches(pem: dict) -> None:
     from . import scenarios as S
     # 절단을 끊긴 셀 기준으로(8·9번 · eNB 정지). 옛 키 `drop_surge_last_cell`(8번만 있던 이름)도 읽는다 — 새 키가 이긴다
     S.DROP_LAST_CELL["on"] = bool(pem.get("drop_last_cell", pem.get("drop_surge_last_cell", True)))
+    # 평소 배경 실패 — 쓰기 직전 최종 기록마다 세 종류 각 몇 %(`bgfail` · 12-10 사용자). 없거나 모두 0 이면 지금과 같다
+    from . import bgfail
+    bgfail.configure(pem.get("background_fail"))
 
 
 #: 화면에서 고를 수 있는 배수 상한 — 서버 분당 4만 호 × 25 ≈ 100만(사용자 목표 · 12-08). 생성기 자체 한도는 IMSI 8자리다

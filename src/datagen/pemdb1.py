@@ -5384,10 +5384,16 @@ class PemdbWriter:
             # (`write_uplane` 과 같은 처리).
             pl.lit(ts).cast(pl.Datetime("us")).alias(CPLANE_SLOT)
         ).select(self.map.columns)
+        # 평소 배경 실패(`bgfail` · 12-10 사용자) — **복제가 끝난 최종 조각마다** 기록 한 건씩 따로 정한다. 씨앗에서 정하면
+        # 쌍둥이가 같이 실패해 한 셀에 뭉친다(`bgfail` 머리말). 꺼져 있으면(비율 모두 0) 지금과 같다
+        from . import bgfail
         if self.replicator is not None and self.replicator.k > 1:
             # ``norep`` — 주입이 새로 더한 호(`PemdbGen.last_norep_rows`)는 복제하지 않는다
-            return self.replicator.iter_cplane(frame, norep=norep)
-        return frame
+            parts = self.replicator.iter_cplane(frame, norep=norep)
+            if not bgfail.active():
+                return parts
+            return (bgfail.apply(f, self.map.fields, ts, self.map.widths) for f in parts)
+        return bgfail.apply(frame, self.map.fields, ts, self.map.widths)
 
     def write_uplane(self, ts: datetime, series: str, rows: list[list[str]],
                      spec: UplaneSpec) -> int:
