@@ -2335,7 +2335,7 @@ function drawFocus(){
     // 편향 노드는 **graphio EV-12 의 판정을 옮긴 것**이다 — 원인 확정이 아니다
     + (h.bias?`<span class=warn>${T('실패가 {n} 로 쏠림',{n:esc(h.bias.node.replace(':',' ').toUpperCase())})}`
         + T(' (실패 {f}건 · 비중 {s}%)',{f:h.bias.failures.toLocaleString(), s:h.bias.share.toFixed(0)})+`</span>`
-        + `<span class=dimtag>${T('graphio EV-12 노드 편향')}${h.bias.verdict?' — '+esc(h.bias.verdict):''}${T(' · 원인 확정 아님')}</span>`
+        + `<span class=dimtag>${T('노드 편향(graphio 판정)')}${h.bias.verdict?' — '+esc(h.bias.verdict):''}${T(' · 원인 확정 아님')}</span>`
       : !h.axis&&AXIS_NAME[h.axis_raw]&&!h.egress?`<span class=dimtag>${T('{ax} 축 — 지역과 무관',{ax:esc(AXIS_NAME[h.axis_raw])})}`
         + (h.axis_raw==='DOMAIN'?'':T(' · 특정 장비로 쏠리지 않았습니다'))+`</span>`:'')
     + (!evOn&&h.axis&&h.axis.startsWith('MESH')?`<span class=dimtag>${T('지역 = 그 지역을 덮는 셀들의 체감 — 단말 실제 위치가 아닙니다')}</span>`:'')
@@ -2411,8 +2411,8 @@ const RP_YMT_SET=new Set(Object.values(RP_YMT_JA));   // 역 이름 색(야마�
 const rpStName=s=>LANG==='ja'&&RP_YMT_JA[s.id]||s.name;   // 시간축 % — 이보다 가까운 큰 점은 글자 합침 · 엇갈림
 //: 시간축 점 — 큰 점(주 단계)과 작은 점. 글자는 서버 문구가 아니라 여기서 정한다(일본어판 때문)
 const RP_STEP={fault_start:'장애 시작', first_anomaly:'첫 이상징후', 'open:L2_EVENT':'통합장애 열림',
-  'verdict:L2_EVENT':'원인 판정', fault_end:'장애 끝', inject:'주입 등록', 'open:L1_BUNDLE':'L1 묶음 열림',
-  'verdict:L1_BUNDLE':'L1 원인 판정', 'open:PIECE':'조각 열림', 'verdict:PIECE':'조각 원인 판정'};
+  'verdict:L2_EVENT':'원인 판정', fault_end:'장애 끝', inject:'주입 등록', 'open:L1_BUNDLE':'장애 열림',
+  'verdict:L1_BUNDLE':'장애 원인 판정', 'open:PIECE':'이상징후 열림', 'verdict:PIECE':'이상징후 원인 판정'};
 const RP_MAIN=new Set(['fault_start','first_anomaly','open:L2_EVENT','verdict:L2_EVENT','fault_end']);
 const RP_MISSING={active:'활성 시각', ai_ask:'AI 질의'};
 RP_STEP.other_start='다른 장애 시작'; RP_STEP.other_end='다른 장애 끝';
