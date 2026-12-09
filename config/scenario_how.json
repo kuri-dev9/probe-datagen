@@ -1822,7 +1822,7 @@
         "강도는 주입 길이가 7분 이상이면 분 단위로 0.33·0.67·1.0 으로 오릅니다. 정점을 유지하다 마지막 3분에 0.75·0.5·0.25 로 내려옵니다.",
         "대상 셀에서 결제 앱이 뽑히는 비중을 1+5×강도 배로 올립니다. 정점에서 6배입니다. 평소 결제 비중이 약 5% 라 표본이 서지 않기 때문입니다.",
         "결제 도메인 DNS 질의의 85%×강도를 고릅니다. 그중 15%×강도는 실패시킵니다. 서버 오류(ReplyCode 2)가 55%, 무응답(ReplyCode 900)이 45% 다.",
-        "고른 질의의 나머지는 ResponseTime 을 RequestFirstTime 뒤로 0.3~(0.3+2.5×강도)초 밉니다. 정점에서 0.3~2.8초입니다.",
+        "고른 질의의 나머지는 ResponseTime 을 RequestFirstTime 뒤로 1.0~(1.0+3.0×강도)초 밉니다. 정점에서 1.0~4.0초입니다.",
         "실패한 질의의 세션은 열리지 않아 Transport·HTTP 기록이 없습니다. 지연만 된 질의의 세션은 그대로 이어집니다.",
         "결제 앱의 새 세션 가운데 85%×강도를 고릅니다. 정체로 끝나기로 정해진 세션은 뺍니다. down·up RTT 1회 평균을 100,000~400,000 범위로 옮기고, Traffic_Total_Dnlink_PayloadSize 를 0.4배로 줄이고, down 재전송률을 14~16% 로 정합니다(모두 정점 값).",
         "그 세션의 25%×강도는 도중에 끊습니다(TCP 는 RstCount 1·FinCount 0, UDP 는 수명 1~2분). 다음 15%×강도는 연결이 서지 않습니다(TCP 만, SynAckCount 0, 데이터 없음). 60%×강도는 같은 앱으로 재시도 세션을 1~4개 더 엽니다.",
@@ -1831,7 +1831,7 @@
       "traces": [
         {
           "where": "DNS",
-          "what": "ResponseTime 이 RequestFirstTime 뒤로 0.3~2.8초 밀립니다. 실패한 질의는 서버 오류(ReplyCode 2, AnswerCount 0) 또는 무응답(ReplyCode 900, ResponseTime 0.0, AnswerCount 0) 모양이 됩니다."
+          "what": "ResponseTime 이 RequestFirstTime 뒤로 1.0~4.0초 밀립니다. 실패한 질의는 서버 오류(ReplyCode 2, AnswerCount 0) 또는 무응답(ReplyCode 900, ResponseTime 0.0, AnswerCount 0) 모양이 됩니다."
         },
         {
           "where": "Transport",
@@ -1856,7 +1856,7 @@
           "強度は注入時間が7分以上なら分単位で 0.33・0.67・1.0 と上がります。ピークを維持し、最後の3分で 0.75・0.5・0.25 と下がります。",
           "対象セルで決済アプリが選ばれる比重を 1+5×強度倍に上げます。ピークで6倍です。平常の決済比率が約 5% でサンプルが足りないためです。",
           "決済ドメインの DNS クエリの 85%×強度を選びます。そのうち 15%×強度を失敗させます。サーバエラー(ReplyCode 2)が 55%、無応答(ReplyCode 900)が 45% です。",
-          "選んだクエリの残りは ResponseTime を RequestFirstTime の後ろへ 0.3~(0.3+2.5×強度)秒ずらします。ピークで 0.3~2.8秒です。",
+          "選んだクエリの残りは ResponseTime を RequestFirstTime の後ろへ 1.0~(1.0+3.0×強度)秒ずらします。ピークで 1.0~4.0秒です。",
           "失敗したクエリのセッションは開かず、Transport・HTTP 記録がありません。遅延しただけのクエリのセッションはそのまま続きます。",
           "決済アプリの新規セッションのうち 85%×強度を選びます。停滞で終わると決まったセッションは除きます。down・up RTT の1回平均を 100,000~400,000 の範囲へ移し、Traffic_Total_Dnlink_PayloadSize を0.4倍に減らし、down 再送率を 14~16% に決めます(いずれもピーク値)。",
           "そのセッションの 25%×強度は途中で切ります(TCP は RstCount 1・FinCount 0、UDP は寿命1~2分)。次の 15%×強度は接続が確立しません(TCP のみ、SynAckCount 0、データなし)。60%×強度は同じアプリで再試行セッションを1~4個追加で開きます。",
@@ -1865,7 +1865,7 @@
         "traces": [
           {
             "where": "DNS",
-            "what": "ResponseTime が RequestFirstTime の後ろへ 0.3~2.8秒ずれます。失敗したクエリはサーバエラー(ReplyCode 2、AnswerCount 0)または無応答(ReplyCode 900、ResponseTime 0.0、AnswerCount 0)の形になります。"
+            "what": "ResponseTime が RequestFirstTime の後ろへ 1.0~4.0秒ずれます。失敗したクエリはサーバエラー(ReplyCode 2、AnswerCount 0)または無応答(ReplyCode 900、ResponseTime 0.0、AnswerCount 0)の形になります。"
           },
           {
             "where": "Transport",

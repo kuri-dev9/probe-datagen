@@ -4079,10 +4079,14 @@ def _pay_dns_delay(rec, sc, intensity, rng, cell) -> bool:
     if rng.random() < 0.15 * intensity:
         _dns_fail(rec, rng, intensity)
         return True
+    # 지연은 1~(1+3×강도)초다(2026-12-09 · 서버 910 회차 U-32 1,146ms 대 critical 1,000ms — 여유 15%). 전에는 0.3~2.8초라
+    # 고른 질의 평균이 1.55초, 도메인 평균이 임계에 겨우 닿았다. DNS 단말 해석기는 1초 안에 답이 없으면 다시 묻고(glibc ·
+    # Android 기본 재시도 간격 1~5초) 권한 서버가 느려진 장애면 응답이 그 재시도 간격만큼 밀린다 — 1초 아래 지연은 그
+    # 장애의 모양이 아니다. 고른 질의 몫(85%) · 실패 몫(15%×강도) · 앱 부하는 그대로다
     req = rec.num("RequestFirstTime")
     if req > 0:
         rec.set("ResponseTime",
-                f"{req + rng.uniform(0.3, 0.3 + 2.5 * intensity):.6f}")
+                f"{req + rng.uniform(1.0, 1.0 + 3.0 * intensity):.6f}")
     return True
 
 
