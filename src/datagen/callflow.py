@@ -737,9 +737,12 @@ def apply(rec, spec: Spec, w: Walk, flags: dict[str, int],
             # **실측은 `PGW_ID = 0` 이다** — 세션이 안 만들어져 PGW 가 배정되지
             # 않았다(실패 호 전부). 그대로 두면 graphio 노드 축이 `'0'` 을
             # 장비 하나로 세어 "PGW 0번이 실패를 독차지" 하는 Incident 가 선다.
-            # **SGW 와 같은 번호로 채운다** — 구 장비 대부분이 SGW·PGW 를 한
-            # 노드(SPGW)로 써서 번호가 같았다(사용자 확정 2026-10-28).
-            rec.set("PGW_ID", rec.get("SGW_ID"))
+            # **그 셀의 PGW 를 그대로 둔다**(2026-12-09 사용자 「PGW 도 추가 · 장비 재배치」 — PGW 를 SGW 와 따로
+            # 나눴다 · graphio `tools/build_tokyo_core.py`). 전에는 SGW 와 같은 번호로 채웠다 — 구 장비 대부분이
+            # SGW·PGW 를 한 노드(SPGW)로 써서 번호가 같았다(사용자 확정 2026-10-28). 따로 나눈 지금 그렇게 채우면
+            # 실패 호가 **그 셀을 맡지 않는 PGW** 에 쌓인다. 셀 PGW 가 비었을 때만 예전처럼 SGW 번호로 채운다
+            if str(rec.get("PGW_ID") or "0") in ("", "0"):
+                rec.set("PGW_ID", rec.get("SGW_ID"))
     # TIMEOUT 이면 **구간 칸을 아예 적지 않는다.** 전에는 "언제 기다리다
     # 포기했는지는 사실" 이라며 시각·메시지를 남겼는데, 정답지의 S6a
     # TIMEOUT 3호(`AuthenticationInformation_Cause = 900`)와 페이징 TIMEOUT

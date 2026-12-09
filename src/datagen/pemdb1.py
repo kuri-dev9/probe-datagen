@@ -57,6 +57,7 @@ import polars as pl
 from . import raw_parquet
 from .cells import Cell
 from . import handover as HO
+from . import cellpick as CP
 from .faults import resolve_active as resolve_active_faults
 from .faults import TargetHistory
 from .fields import SERIES_FIELDS
@@ -117,6 +118,10 @@ ONGOING_END = "2"
 #: `_CT_GROUP` 에서 `"tau"` 그룹이고, SA 에서는 Mobility/Periodic
 #: Registration Update 다(개발스펙 §3.4).
 TAU_CALL_TYPE = "5"
+#: 받는 쪽 절차(규격 `CD_CALL_TYPE` · graphio `codes.MT_CALL_TYPES`) — 페이징 뒤 서비스 요청 · 응답 없는 페이징.
+#: 추가 가입자 주기 기록의 페이징 몫(`extra_drafts` · 12-09 저녁)이 쓴다
+MT_SERVICE_CALL_TYPE = "4"
+PAGING_CALL_TYPE = "6"
 
 #: TA 몇 개를 한 장비가 맡나 — **장비를 TAC 에서 유도할 때의 묶음 크기.**
 #:
@@ -2250,7 +2255,13 @@ class PemdbGen:
                  #: 0 이면 만들지 않는다(기본 · 시험·배치 경로는 지금과 같다)
                  extra_lte_max: int = 0,
                  #: 추가 가입자 정원에서 주택가·야마노테선 셀이 받는 몫(보통 셀 1 · `_extra_homes`). 1 이면 셀 균등
-                 extra_home_boost: float = 1.0):
+                 extra_home_boost: float = 1.0,
+                 #: 추가 가입자 주기 기록 중 페이징 몫(나머지 TAU · `extra_drafts` · 12-09 저녁). 0 이면 전부 TAU(예전)
+                 extra_paging_share: float = 0.0,
+                 #: 추가 가입자 주기 기록 간격 범위(초) — 사람마다 이 안에서 고정(`_extra_beat`). 60 미만은 60 으로 올린다
+                 extra_beat_sec: tuple = (60, 120),
+                 #: 생성 셀 고르기(`cellpick` · 2026-12-09) — TA 밖 셀 · 겹친 셀 제외와 셀당 평소 호 상한. 비면 꺼짐
+                 cell_pick: dict | None = None):
         self.plmn = plmn or Plmn()
         #: 시군구 코드 → (시도 이름, 시군구 이름) — 좌표로 준 27번 진앙의 지명(`scenarios.quake_place_name`).
         #: 셀 마스터의 이름 칸은 비어 있다(`load_cells` · 한글 깨짐) — 이름은 지역 벌 표에서 읽는다
@@ -2271,6 +2282,38 @@ class PemdbGen:
         # 아예 없어야 그 길로 새지 않는다. 시나리오가 켰을 때만
         # `_shifter` 가 여기서 꺼내 호를 붙인다.
         shift = set_shift_cfg(capacity_shift)
+        # ── 생성 셀 고르기 (`cellpick` · 2026-12-09 사용자 「TA 밖 · 겹친 셀 정리」) ────────────────
+        #
+        # 소등 eNB 를 떼기 **전에** 고른다 — 그 셀과 노선 셀은 지킨다(빠지면 24번 · `load_routes` 가 서지 않는다).
+        # 이 목록이 이후 모든 자리(집 셀 · 추가 가입자 정원 · 핸드오버 이웃 · 시나리오 대상 · 정답 셀)의 바탕이라
+        # 걸러진 셀은 어디서도 뽑히지 않는다. 셀 마스터 표는 그대로다(`cellpick` 머리말)
+        self.cell_pick = CP.conf(cell_pick)
+        self.extra_paging_share = max(0.0, min(1.0, float(extra_paging_share or 0)))
+        _lo, _hi = (list(extra_beat_sec or (60, 120)) + [120])[:2]
+        _lo = max(60, int(_lo))
+        self.extra_beat_sec = (_lo, max(_lo, int(_hi)))
+        self._mt_rng = random.Random(seed + 404)
+        #: 셀 배치 파일(`cellpick.Layout`) — 있으면 고른 셀 · 중심부/외곽 · 넘길 곳을 그대로 읽는다(기동 때 계산하지 않는다)
+        self.cell_layout = None
+        if self.cell_pick["enabled"]:
+            lf = str(self.cell_pick.get("layout_file") or "")
+            if lf:
+                lp = Path(lf)
+                self.cell_layout = CP.load_layout(lp if lp.is_absolute() else Path(data_dir).parent / lp)
+                if self.cell_layout is None:
+                    print(f"  ! 셀 배치 파일 {lf} 이 없다 — 기동 때 고르고 중심부/외곽 배치는 걸지 않는다 "
+                          "(`python -m datagen cell-layout` 으로 만든다)", flush=True)
+            if self.cell_layout is not None:
+                want = set(self.cell_layout.keys)
+                cells = [c for c in cells if c.cell_key in want]
+                r = self.cell_layout.report
+                print(f"  셀 배치 파일 — {len(cells):,}셀 (파일 {len(want):,} · 셀 마스터에 없는 {len(want) - len(cells):,}) · "
+                      f"중심부 {r.get('core', 0):,} · 외곽 {r.get('outer', 0):,} · {self.cell_layout.source}", flush=True)
+            else:
+                protect = {c.cell_key for c in cells if c.enb_id in set(shift.all_standby)}
+                protect |= _route_cell_keys(Mobility.from_cfg(mobility).routes_file)
+                cells, rep = CP.pick(cells, self.cell_pick, protect)
+                print(f"  {rep.line()}", flush=True)
         # **모든 자리의 B 를 뺀다**(2026-11-17 여러 자리) — 한 자리만 빼면 다른 자리의 B 가 평소 호를 받다가
         # 그 자리의 24번이 끝나며 꺼지는 순간 무호로 잡힌다
         off = set(shift.all_standby)
@@ -2358,6 +2401,26 @@ class PemdbGen:
             plmn=self.plmn,
             sa_device_share=float((net_mode or {}).get("sa_device_share", 0.3)),
         )
+        # 셀당 호 상한(`cellpick` 3단계) — 평소 호 ``normal_cap`` · 시나리오 호까지 센 절대 상한 ``cell_user_cap``.
+        # 넘는 호를 같은 자리 → 같은 TA → 이웃 TA 가까운 셀로 넘긴다(`Generator._capped_cell`)
+        lay = self.cell_layout
+        if self.cell_pick["enabled"] and int(self.cell_pick["cell_user_cap"] or 0) > 0:
+            self.gen.cell_cap = int(self.cell_pick["cell_user_cap"])
+            self.gen.normal_cap = int(self.cell_pick["normal_cap"] or 0)
+            self.gen.cap_targets = (lay.target_index(self.cells) if lay is not None
+                                    else CP.overflow_targets(self.cells, float(self.cell_pick["site_m"]),
+                                                             int(self.cell_pick["cap_spill_max"])))
+        # 중심부/외곽 배치 — TAU 아닌 평소 호는 중심부, 평소 TAU 는 외곽 몫(`Generator.set_layout`)
+        if lay is not None:
+            self.gen.pre_ct_of = {}
+            self.gen.ct_draw = self.dist.call_type
+            self.gen.set_layout(lay.core, float(self.cell_pick["tau_outer_share"] or 0))
+        #: 추가 가입자(주기 TAU) 머무는 셀 — 배치가 있으면 외곽 몫 · 전체 몫으로 고르게(`_extra_homes`)
+        self._layout_homes = ((lay.core, float(self.cell_pick["tau_outer_share"] or 0)) if lay is not None else None)
+        # 자동 장애 대상은 중심부에서 — 몰림은 평시 ``crowd_base_max`` 이하 중심부(`faults.set_layout`)
+        from . import faults as _faults
+        _faults.set_layout(lay.core if lay is not None else None,
+                           lay.crowd_ok(float(self.cell_pick["crowd_base_max"] or 0)) if lay is not None else None)
         self._reseat_subscribers(random.Random(seed + 202))
         self._make_extra_subs(int(extra_lte_max or 0), random.Random(seed + 303),
                               resid=_load_home_resid(data_dir, locale) if extra_lte_max else {},
@@ -2557,6 +2620,27 @@ class PemdbGen:
         import heapq
 
         cells = self.gen.cells
+        lay = getattr(self, "_layout_homes", None)
+        if lay is not None and cells:
+            # **배치를 걸었으면 외곽 몫 · 전체 몫으로 고르게 돌려 준다**(사용자 12-09 「TAU 를 최대한 외곽 쪽 사람 없는 쪽에
+            # · 50% 는 전체에 깔고 나머지 50% 는 외곽 30명 미만 셀에 골고루 · fix」). 추가 가입자는 주기 TAU 만 건다.
+            # 순번 j 는 외곽 몫 비율대로 번갈아(앞에서 몇 명을 잘라도 비율이 맞는다) 각 줄을 셀 키 CRC 순으로 돌아가며
+            # 받는다 — 난수 · 정원 계산 없이 같은 파일이면 같은 배치다
+            core, share = lay
+            order = sorted(range(len(cells)), key=lambda i: (zlib.crc32(cells[i].cell_key.encode()), i))
+            outer = [i for i in order if cells[i].cell_key not in core]
+            if not outer:
+                share = 0.0
+            out: list[int] = []
+            a = b = 0
+            for j in range(max(0, n)):
+                if int((j + 1) * share) > int(j * share):
+                    out.append(outer[b % len(outer)]); b += 1
+                else:
+                    out.append(order[a % len(order)]); a += 1
+            self._extra_home_w = [1.0] * len(cells)
+            self._extra_home_base = [0] * len(cells)
+            return out
         r = [float((resid or {}).get(c.cell_key, 0.0)) for c in cells]
         mean_r = sum(r) / len(r) if r else 0.0
         w = [boost if ((mean_r > 0 and x > mean_r) or c.cell_key in line_keys) else 1.0 for c, x in zip(cells, r)]
@@ -2687,19 +2771,33 @@ class PemdbGen:
     def _extra_beat(self, slot_start: float, k: int):
         """이 분 ``[slot_start, slot_start + 60)`` 에 주기 기록을 낼 추가 가입자 순번(``k`` 아래 · 오름차순).
 
-        사람마다 주기 ``p`` = 60~120초, 위상 ``φ`` = 0~p 초를 IMSI 의 CRC 로 정한다 — 난수를 쓰지 않아 재시작·인원 변경에도
+        사람마다 주기 ``p`` = ``extra_beat_sec`` 범위(기본 60~120초 · 12-09 부터 설정 60~60 = 분마다 1건), 위상 ``φ`` = 0~p 초를 IMSI 의 CRC 로 정한다 — 난수를 쓰지 않아 재시작·인원 변경에도
         같은 사람이 같은 박자다. 기록 시각은 절대 초 ``φ + n·p`` 이고 ``p ≥ 60`` 이라 한 분에 많아야 한 건이다"""
         import zlib
 
         import numpy as np
         if getattr(self, "_beat", None) is None or len(self._beat[0]) != len(self.extra_subs):
             h = np.array([zlib.crc32(s.imsi.encode()) for s in self.extra_subs], dtype=np.int64)
-            per = 60 + (h % 61)
+            # 주기 범위는 설정(`extra_beat_sec` · 12-09 사용자 「TAU 를 1분 이내에 한 번씩」 → 60~60). 60 아래로는 두지 않는다 —
+            # 아래 계산이 한 분에 한 건만 꺼내므로 더 짧으면 그만큼 건수가 조용히 사라진다
+            lo, hi = self.extra_beat_sec
+            per = lo + (h % (hi - lo + 1))
             self._beat = (per, (h // 61) % per)
         per, ph = self._beat[0][:k], self._beat[1][:k]
         t0 = int(slot_start)
         n = -(-(t0 - ph) // per)                   # 올림 — t0 이상인 첫 박
         return np.nonzero(ph + n * per < t0 + 60)[0].tolist()
+
+    def _mo_share(self) -> float:
+        """실측 절차 분포에서 거는 쪽(3) ÷ (거는 쪽 3 + 받는 쪽 4) — 몰림으로 데려온 사람의 콜 절차(`extra_drafts`).
+        분포에 둘 다 없으면 반반"""
+        v = getattr(self, "_mo_share_v", None)
+        if v is None:
+            d = self.dist
+            w = dict(zip([str(x) for x in d.call_types], d.call_type_w))
+            a, b = float(w.get("3", 0) or 0), float(w.get("4", 0) or 0)
+            v = self._mo_share_v = (a / (a + b)) if (a + b) > 0 else 0.5
+        return v
 
     def set_extra_subs(self, n: int) -> int:
         """추가 가입자 수를 맞춘다 — 미리 만든 수(`extra_lte_max`)를 넘지 않는다. 적용된 값을 돌려준다.
@@ -3718,14 +3816,35 @@ class PemdbGen:
             for r in self._rng_pool():
                 frozen.append((r, r.getstate()))
                 r.seed(xr.getrandbits(64))
+            # TAU · 페이징 가르기는 전용 난수(`_mt_rng`) — 공용 난수 흐름을 건드리지 않는다
+            mr = self._mt_rng
+            pg_share = float(self.extra_paging_share or 0)
+            ok_p = self.baseline.paging_success if self.baseline is not None else 1.0
             for j in self._extra_beat(slot_start, k):
                 sub = self.extra_subs[j]
                 cell = crowd_x.get(j) or gen.cells[sub.home_cell]
                 if suppress is not None and suppress(cell):
                     continue
-                rec, cell = gen.base_lte_call(ts, slot_start, at=(sub, cell))
+                # **추가 가입자 기록은 TAU 절반 · 페이징 절반**(사용자 12-09 저녁 「tau 절반에 페이징 절반 · 전체 2,500셀에 다
+                # 뿌리는 걸로 · 주변 셀들도 다 부하가 생기는 걸로 보이게」). 사는 셀(`_extra_homes` · 생성 셀 전체에 고르게)에서
+                # 낸다. 페이징은 응답하면 받는 쪽 서비스 요청(4 · 셀에 실제로 붙는 호라 평소 상한에 센다), 응답하지 않으면
+                # 페이징만 남은 기록(6 · 신호라 세지 않는다). 응답률은 평시 배경 페이징 성공률 그대로(새 기준값 없음).
+                # TAU 는 상한에 세지 않는다(「셀 용량은 TAU 를 빼고」). 행사장으로 데려온 사람은 시나리오 호로 센다(지금 설계)
+                ct = TAU_CALL_TYPE
+                cap = "skip"
+                if mr.random() < pg_share:
+                    if mr.random() < ok_p:
+                        ct, cap = MT_SERVICE_CALL_TYPE, "normal"
+                    else:
+                        ct = PAGING_CALL_TYPE
+                if j in crowd_x:
+                    # **몰림 장애로 데려온 사람은 보통 콜**(12-09 케이 「TAU 를 셀 부하에서 빼면 몰림이 셀 혼잡으로 안 보인다」) —
+                    # 거는 쪽(3) · 받는 쪽(4) 서비스 요청을 실측 절차 분포의 3 : 4 비율로. 시나리오 호라 절대 상한(200)에 센다
+                    ct = "3" if mr.random() < self._mo_share() else MT_SERVICE_CALL_TYPE
+                    cap = "scenario"
+                rec, cell = gen.base_lte_call(ts, slot_start, at=(sub, cell), cap=cap)
                 extra_ids.add(id(rec))
-                force_ct[id(rec)] = TAU_CALL_TYPE
+                force_ct[id(rec)] = ct
                 yield rec, cell
 
         #: 폭주 호의 절차 고정 — `id(rec)` → call_type. 재배치로 레코드가 바뀌기 전에 꺼낸다
@@ -3746,8 +3865,13 @@ class PemdbGen:
         #: 데려온 사람 위에 다시 붙지 않는다
         people: dict[str, set] = collections.defaultdict(set)
         crowd_imsi = {sub.imsi for sub, _ in crowd_now}
+        gen.pre_ct_of.clear()
         for rec, cell in drafts():
             fct = force_ct.pop(id(rec), None)
+            # 배치 경로가 자리를 고를 때 쓴 절차(`Generator.pre_ct_of`) — 같은 절차로 적는다. 폭주 등이 정한 절차가 이긴다
+            pct = gen.pre_ct_of.pop(id(rec), None)
+            if fct is None:
+                fct = pct
             is_added = id(rec) in added_ids
             added_ids.discard(id(rec))
             is_extra = id(rec) in extra_ids

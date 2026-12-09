@@ -1206,7 +1206,7 @@ class Generator:
         그 값과 `interval_First_TAC` 의 차이로만 읽힌다 — 같은 값이면
         "TA 가 안 바뀌었는데 TAU 를 했다"가 된다.
         """
-        rec, _cell = self._lte_call(ts, slot_start)
+        rec, _cell = self._lte_call(ts, slot_start, cap="skip")   # 셀은 아래에서 dst 로 갈아 끼운다 — 상한에 세지 않는다
         self._common_user(rec, sub)
         # **5G 필드도 당사자 것으로 바꾼다.** `_lte_call` 이 임의의 다른
         # 가입자 X 로 레코드를 만들고 `_common_user` 가 신원만 바꾸므로,
@@ -1278,12 +1278,100 @@ class Generator:
         if boost:
             w = [x * boost.get(c.cell_key, 1.0) for c, x in zip(self.cells, w)]
         self._cum = self._cumulative(w)
+        if self.core_mask is not None:
+            # 중심부 전용 누적표 — 외곽 셀 가중 0(`set_layout`). 장애 배율은 위와 같이 얹는다
+            wc = [x if m else 0.0 for x, m in zip(w, self.core_mask)]
+            self._cum_core = self._cumulative(wc) if any(wc) else None
 
-    def _pick_cell(self) -> Cell:
+    #: 셀당 1분 호 상한(`cellpick` 3단계 · 0 이면 끔) — 두 단계다(사용자 12-09 「상한 200 · 평시는 150 미만 · 폭주나 인원
+    #: 추가되면 그때 몰리는 거」). ``normal_cap`` 은 평소 호(기본 · 추가 가입자 주기 호)의 상한, ``cell_cap`` 은 시나리오가
+    #: 셀을 정해 거는 호까지 센 절대 상한이다. 150~200 사이는 장애 주입이 채우는 몫이다. ``cap_targets`` 는 셀 인덱스마다
+    #: 넘길 곳(`cellpick` 배치 파일)
+    cell_cap: int = 0
+    normal_cap: int = 0
+    #: 이 분의 복제 배수(`cli.cmd_run` 이 분마다 넣는다 · 1 = 복제 없음). 상한을 이 수로 나눈다(`_capped_cell`)
+    rep_k: int = 1
+    #: 배치 경로가 절차를 먼저 뽑을 때 쓰는 실측 분포 추첨(`pemdb1.Distributions.call_type`)과, 그렇게 정한 절차
+    #: ``id(rec)`` → call_type. `pemdb1` 이 `_coerce` 에 그대로 넘긴다(분마다 비운다)
+    ct_draw = None
+    pre_ct_of: dict = {}
+    #: 상한에 세지 않는 이동 절차(graphio `codes.MOBILITY_CALL_TYPES` 와 같은 번호 · `_lte_call`)
+    MOBILITY_CALL_TYPES = frozenset({5, 10, 11})
+    cap_targets: list[list[int]] | None = None
+    _cap_slot: float | None = None
+    _cap_count: dict[int, int] | None = None
+    #: 중심부 · 외곽 배치(`cellpick` 배치 파일 · `set_layout`). ``None`` 이면 예전 추첨이다
+    core_mask: list[bool] | None = None
+    outer_idx: list[int] | None = None
+    tau_outer_share: float = 0.0
+    _cum_core: list[float] | None = None
+
+    def set_layout(self, core_keys: set[str], tau_outer_share: float) -> None:
+        """중심부 · 외곽 배치를 건다(사용자 12-09 「콜은 중심부 위주로 · 외곽 셀은 대부분 신경 쓰지 말고 · TAU 는
+        50% 전체에 깔고 50% 외곽 30명 미만 셀에 골고루」). 셀 목록에 없는 키는 무시한다.
+
+        **TAU 가 아닌 평소 호**는 중심부 셀만 추첨한다(`_cum_core` · 외곽 가중 0). 외곽에 0 이 되지는 않는다 — 이동
+        · 걷는 사람이 외곽 셀에 있으면 그 자리에서 건다(궤적을 깨지 않는다). **평소 TAU** 는 ``tau_outer_share`` 만큼
+        외곽 셀에서 고르게, 나머지는 고른 셀 전체에서 고르게 뽑는다(`_tau_cell`)"""
+        self.core_mask = [c.cell_key in core_keys for c in self.cells]
+        self.outer_idx = [i for i, m in enumerate(self.core_mask) if not m]
+        self.tau_outer_share = max(0.0, min(1.0, float(tau_outer_share)))
+        self._rebuild_cum()
+
+    def _is_core(self, cell: Cell) -> bool:
+        """배치의 중심부 셀인가 — 배치가 없거나 목록에 없는 셀이면 참(막지 않는다)"""
+        if self.core_mask is None:
+            return True
+        i = self.cell_index.get(cell.cell_key)
+        return True if i is None else self.core_mask[i]
+
+    def _tau_cell(self) -> Cell:
+        """평소 TAU 의 셀 — ``tau_outer_share`` 는 외곽에서, 나머지는 전체에서 고르게(`set_layout`)."""
+        rng = self.rng
+        if self.outer_idx and rng.random() < self.tau_outer_share:
+            return self.cells[self.outer_idx[rng.randrange(len(self.outer_idx))]]
+        return self.cells[rng.randrange(len(self.cells))]
+
+    def _capped_cell(self, cell: Cell, slot_start: float, scenario: bool = False) -> Cell:
+        """한 셀이 이 분에 받은 호가 상한에 닿았으면 넘길 곳 중 아직 덜 찬 첫 셀로 — 다 찼거나 넘길 곳이 없으면 그대로.
+
+        세는 단위는 이 분(``slot_start``)에 그 셀로 간 호다 — 평소 호와 시나리오 호를 함께 센다. 평소 호는 ``normal_cap``
+        (없으면 ``cell_cap``)에서, 시나리오 호(``scenario`` · 셀을 정해 부른 호)는 절대 상한 ``cell_cap`` 에서 넘긴다.
+        평소 호를 먼저 다 낸 뒤 시나리오 호가 오므로(`pemdb1` 분 순서) 평시 150 위의 몫을 장애가 채운다.
+
+        **200 을 넘는 시나리오 호는 버리지 않고 넘긴다** — 버리면 장애 쪽 호 수가 줄어 하한 · 배율이 깨지고, 넘기면
+        대상 셀은 200 에 머문 채 넘친 몫이 이웃 셀에 실린다(실제 망의 부하 분산 모양). 넘길 곳이 다 찼으면 그대로 둔다
+        — 셀을 지어내지도, 호를 버리지도 않는다"""
+        if self._cap_slot != slot_start:
+            self._cap_slot, self._cap_count = slot_start, {}
+        cnt = self._cap_count
+        i = self.cell_index.get(cell.cell_key)
+        if i is None:
+            return cell
+        limit = self.cell_cap if scenario or not self.normal_cap else min(self.normal_cap, self.cell_cap)
+        # **복제 배수로 나눈다**(12-09 케이 「서버 4배 복제는 상한을 건 뒤에 콜을 다른 셀로 옮겨 놓는다」) — 복제기는 이 분의
+        # 기록을 배수만큼 펼쳐 같은 묶음의 다른 셀(묶음에 셀이 하나면 제자리 · 장애 범위도 제자리)에 놓는다. 셀 i 가 받는 것은
+        # 자기 기록 1벌 + 다른 셀 기록 (배수−1)벌이라, 복제 전 상한을 「상한 ÷ 배수」로 두면 복제 뒤에도 셀마다 상한을
+        # 넘지 않는다(제자리로 쌓이는 경우도 배수 × 상한/배수 = 상한). 배수 1(로컬)이면 그대로다
+        k = max(1, int(getattr(self, "rep_k", 1) or 1))
+        if k > 1:
+            limit = max(1, limit // k)
+        if cnt.get(i, 0) >= limit:
+            targets = self.cap_targets[i] if self.cap_targets and i < len(self.cap_targets) else ()
+            for j in targets:
+                if cnt.get(j, 0) < limit:
+                    i = j
+                    cell = self.cells[j]
+                    break
+        cnt[i] = cnt.get(i, 0) + 1
+        return cell
+
+    def _pick_cell(self, core: bool = False) -> Cell:
         import bisect
 
-        x = self.rng.random() * self._cum[-1]
-        return self.cells[bisect.bisect_left(self._cum, x)]
+        cum = self._cum_core if core and self._cum_core else self._cum
+        x = self.rng.random() * cum[-1]
+        return self.cells[bisect.bisect_left(cum, x)]
 
     def _make_subscribers(self, n: int) -> list[Subscriber]:
         smp = self.samplers.get("lte_call")
@@ -1746,7 +1834,10 @@ class Generator:
             rec.set(name, value)
 
     def _lte_call(self, ts: datetime, slot_start: float,
-                  at: tuple[Subscriber, Cell] | None = None) -> tuple[Rec, Cell]:
+                  at: tuple[Subscriber, Cell] | None = None, cap: str | None = None) -> tuple[Rec, Cell]:
+        """``cap`` — 상한에서 어떻게 세나(`_capped_cell`). ``None`` 이면 셀을 정하지 않은 호는 평소 호, 정한 호는
+        시나리오 호다. ``"normal"`` 은 셀을 정했어도 평소 호로 센다(추가 가입자 주기 호), ``"skip"`` 은 세지도 옮기지도
+        않는다(이동 TAU · 호출부가 셀을 갈아 끼운다)"""
         smp = self.samplers["lte_call"]
         rng = self.rng
         # **이동 가입자는 순서가 뒤집힌다.** 평소에는 셀을 가중 추첨하고
@@ -1758,8 +1849,25 @@ class Generator:
         # 건너뛴다 — 다시 뽑으면 다른 가입자가 되어 "재분배" 일 뿐이다
         fixed_only = False
         flat = self.flat_mode
+        plain = at is None
+        if cap is None:
+            cap = "normal" if plain else "scenario"
+        # **배치(`set_layout`)를 걸었으면 절차를 먼저 뽑는다** — 평소 TAU 와 나머지가 셀을 다르게 고른다. 표본기 난수는
+        # 따로라(`samplers`) 아래에서 뽑던 같은 값이 앞에서 나온다(`end_only` 면 그 사이에 다른 추첨이 없다)
+        pre_ct = None
+        layout = plain and cap != "skip" and self.core_mask is not None
+        if layout:
+            # 상용 경로(`pemdb1`)는 최종 절차를 실측 분포(`ct_draw`)로 정한다 — 그 값으로 뽑아 두고 `pre_ct_of` 로 넘겨
+            # 같은 값을 쓰게 한다(12-09 저녁). 전에는 여기서 표본기로 뽑고 `_coerce` 가 실측 분포로 다시 뽑아, 자리를
+            # 고른 절차와 기록된 절차가 따로 놀았다(외곽에 둔 「TAU」가 다른 절차로 적혔다)
+            pre_ct = int(self.ct_draw() if self.ct_draw is not None else (smp.categorical("call_type", "3") or 3))
+        tau_place = layout and pre_ct == 5
         if at is not None:
             got = at
+        elif tau_place:
+            # 평소 TAU — 이동 · 걷는 사람의 TAU 는 `tau_rec` 이 따로 낸다. 여기는 자리 배치만 한다
+            got = None
+            fixed_only = True
         elif flat:
             # **곡선 끔 — 그룹 없이 전원 고정** (2026-11-04 사용자 결정). 지하철·이동 몫이
             # 시간대 표를 따라 노선 셀에 몰리지 않게 한다. 셀은 eNB 균등 추첨(`_base_weights`)
@@ -1776,10 +1884,16 @@ class Generator:
         else:
             got = (self.pick_mobile() if rng.random() < self.mobility_share
                    else None)
+        if got is not None and layout and not self._is_core(got[1]):
+            # **배치를 걸었으면 TAU 아닌 평소 호는 중심부(12구)에서만**(사용자 12-09 저녁 「16만 콜은 12구 안에서만」) —
+            # 집이 12구 밖인 이동 · 걷는 사람이 그 자리에서 거는 호가 2.6% 새어 나갔다(로컬 19:13). 그 호는 고정 호로
+            # 중심부에서 다시 고른다(그 사람의 궤적은 다음에 12구 안에 있을 때 이어진다)
+            got = None
+            fixed_only = True
         if got is not None:
             sub, cell = got
         else:
-            cell = self._pick_cell()
+            cell = self._tau_cell() if tau_place else self._pick_cell(core=layout)
             # **기본은 전체 균일 추첨이다 — 샘플 XDR 이 그렇게 말한다.**
             #
             # 정확히는 **말하지 않는다.** 샘플 분포(`_distributions.json`)에
@@ -1825,9 +1939,17 @@ class Generator:
             # 한 번 고른 뒤에 임의 셀에 두면 **그 사람이 경로를 벗어난다** —
             # 실측으로 이동 가입자 925명 중 863명이 그렇게 경로 밖 셀에
             # 나타났다. 궤적이 깨지면 경로를 깐 의미가 없다.
-            at = None if flat else self.cell_of(sub)
+            at = None if (flat or tau_place) else self.cell_of(sub)
+            if at is not None and layout and not self._is_core(at):
+                at = None                          # 위와 같은 이유 — 12구 밖에 있는 사람이면 고른 중심부 셀에 둔다
             if at is not None:
                 cell = at
+
+        # **이동 절차(TAU 5 · 핸드오버 10 · 11)는 상한에 세지 않는다**(사용자 12-09 저녁 「셀 용량은 TAU 를 빼고 센다」) —
+        # 셀에 붙어 있는 사람이 아니라 위치만 알리고 끊는 신호라 셀을 옮기지도 세지도 않는다. graphio 셀 부하가
+        # `codes.MOBILITY_CALL_TYPES` 를 빼고 세는 것과 같은 묶음이다. 절차를 먼저 뽑는 배치 경로에서만 안다(`pre_ct`)
+        if self.cell_cap and cap != "skip" and pre_ct not in self.MOBILITY_CALL_TYPES:
+            cell = self._capped_cell(cell, slot_start, scenario=(cap == "scenario"))
 
         values = self.templates["lte_call"].copy()
         rec = Rec(values, self.index["lte_call"], "lte_call")
@@ -1857,8 +1979,10 @@ class Generator:
         rec.set("interval_First_TAC", cell.tac)
         rec.set("interval_First_eNB_VLAN_ID", cell.vlan_id)
 
-        call_type = int(smp.categorical("call_type", "3") or 3)
+        call_type = pre_ct if pre_ct is not None else int(smp.categorical("call_type", "3") or 3)
         rec.set("call_type", call_type)
+        if pre_ct is not None and self.ct_draw is not None:
+            self.pre_ct_of[id(rec)] = str(pre_ct)
         rec.set("APN", smp.categorical("APN", ""))
         rec.set("PDN_Type", smp.categorical("PDN_Type", "2"))
         rec.set("ims_PDN_Type", smp.categorical("ims_PDN_Type", "0"))
@@ -2252,14 +2376,14 @@ class Generator:
     # -- per-minute generation -------------------------------------------
 
     def base_lte_call(self, ts: datetime, slot_start: float,
-                      at: tuple[Subscriber, Cell] | None = None) -> tuple[Rec, Cell]:
+                      at: tuple[Subscriber, Cell] | None = None, cap: str | None = None) -> tuple[Rec, Cell]:
         """시나리오 변형 **전**의 LTE-CALL 레코드 하나.
 
         상용 스키마 어댑터(`pemdb1.PemdbGen`)가 생성과 변형 사이에 끼어들어
         실측 분포로 값을 덮어쓴다. 변형 뒤에 덮으면 주입한 장애가 지워지므로
         그 중간 단계를 공개한다. `generate_minute` 경로는 그대로다.
         """
-        return self._lte_call(ts, slot_start, at)
+        return self._lte_call(ts, slot_start, at, cap)
 
     def generate_minute(self, minute: int, ts: datetime) -> dict[str, list[str]]:
         """**구 경로** — 계열별 1분 .dat 파일용 레코드.

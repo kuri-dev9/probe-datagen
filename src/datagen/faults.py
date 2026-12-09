@@ -285,6 +285,34 @@ _AVOID: set[str] = set()
 #: 단위 전체(노드·MME 묶음·시군구 전 셀)를 거는 자동 대상 — 후보 셀을 덜지 않고 단위를 거른다
 _UNIT_KINDS = frozenset(set(_AUTO_NODE) | set(_AUTO_SGG) | set(_AUTO_MME_GROUP))
 
+#: **셀 배치**(`cellpick` · 2026-12-09 사용자 「콜은 중심부 위주로 · 외곽은 신경 쓰지 말고」) — 자동 대상은 중심부 셀에서만
+#: 고른다. 외곽 셀에는 평소 호가 거의 없어 걸어도 아무것도 잡히지 않는다. 몰림(행사장 · 혼잡)은 평시 호가 몰림 상한의 절반
+#: 이하인 중심부 셀(`_LAYOUT_CROWD`)에서만 — graphio 몰림 판정이 평시 대비 2배라 그 위 셀은 절대 상한까지 채워도 서지 않는다.
+#: 단위째 거는 kind(`_UNIT_KINDS` · 장비 · 시군구) · 노선 · 지진 · 부하 이동은 고르는 단위가 셀이 아니라 그대로 둔다.
+#: ``None`` 이면 예전 동작. `PemdbGen` 이 기동 때 건다(`set_layout`)
+_LAYOUT_CORE: set[str] | None = None
+_LAYOUT_CROWD: set[str] | None = None
+_LAYOUT_FREE_KINDS = frozenset(set(_UNIT_KINDS) | set(_ROUTE_KINDS) | {"natural_disaster", "earthquake", "capacity_shift"})
+
+
+def set_layout(core: set[str] | None, crowd: set[str] | None) -> None:
+    global _LAYOUT_CORE, _LAYOUT_CROWD
+    _LAYOUT_CORE = set(core) if core else None
+    _LAYOUT_CROWD = set(crowd) if crowd is not None else None
+
+
+def _layout_pick(kind: str, pick: list[Cell]) -> list[Cell]:
+    """자동 대상 후보를 배치로 좁힌다 — 좁힌 후보가 비면 그대로(걸지 못하는 것보다 낫다 · 로그를 남긴다)"""
+    if _LAYOUT_CORE is None or kind in _LAYOUT_FREE_KINDS:
+        return pick
+    keep = (_LAYOUT_CROWD if (kind in _CROWD_KINDS or kind in _VENUE_KINDS) and _LAYOUT_CROWD is not None
+            else _LAYOUT_CORE)
+    out = [c for c in pick if c.cell_key in keep]
+    if not out:
+        print(f"  ! {kind} 자동 대상 — 배치 후보(중심부)가 없어 전체에서 고른다", flush=True)
+        return pick
+    return out
+
 
 def _free_units(cand: list, cells_of) -> list:
     """후보 단위 중 피할 셀(`_AVOID`)에 닿지 않는 것. 하나도 없으면 후보 그대로 — 「완전히 피함, 안 되면 허용」
@@ -1440,6 +1468,9 @@ def build(fault: dict, cells: list[Cell], anchor: datetime,
     # (자연재해 `LOCAL:`·`WIDE:` 앞머리는 배치라 떼고 본다)
     group = _rotate_group(fault["kind"])
     auto = not (raw_target or "").strip() and like is None and quake_in is None
+    if auto or like is not None:
+        # 자동 대상(과 그것을 다시 쓰는 `LIKE:`)은 중심부에서 — 지정 대상은 사람이 고른 그대로다(`_layout_pick`)
+        pick = _layout_pick(fault["kind"], pick)
     used = (history.used(group, int(fault["fault_id"])) if history is not None and group and auto
             else None)
     if used is not None and fault["kind"] in _AUTO_NODE:

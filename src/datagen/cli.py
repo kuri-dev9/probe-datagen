@@ -890,6 +890,71 @@ def _pem_rates(cfg: dict, pem: dict, lte_rate: int) -> dict:
 # --------------------------------------------------------------------------
 
 
+def cmd_cell_layout(args) -> int:
+    """셀 배치 파일을 만든다(`cellpick.build_layout` · 2026-12-09 사용자 「fix 해 놓고 계산도 안 하고 바로 쓰도록」).
+
+    **사람이 부를 때만 돈다** — 생성기는 기동 때 이 파일을 읽기만 한다. 창고의 1분 통계(`PM_COR_LTE_CALL_1M`)를
+    **읽기만** 해 평시 셀별 분당 TAU 호 · 그 밖의 호 · 사용자를 재고, 1 · 2단계로 고른 셀을 중심부/외곽으로 나눈다.
+    잴 구간은 장애가 걸리지 않은 평시여야 한다(``--start`` · ``--minutes``) — 주지 않으면 통계의 마지막 분 앞 구간이다.
+    셀 목록이 바뀌면(마스터 · 생성 범위 · 고르기 설정) 다시 만든다. 바꾼 뒤에는 gen 을 재시작해야 읽힌다"""
+    import json
+    from datetime import datetime, timedelta
+
+    import pymysql
+
+    from . import cellpick as CP
+    from . import pemdb1 as P
+    from .scenarios import set_shift_cfg
+
+    cfg = load_cfg(args.config)
+    my, pem = cfg["mysql"], (cfg.get("pemdb1") or {})
+    if args.host:
+        my = {**my, "host": args.host}
+    conn = pymysql.connect(host=my["host"], port=int(my["port"]), user=my["user"], password=my["password"],
+                           database=pem.get("database", "pemdb6"), charset="utf8mb3")
+    try:
+        apply_region_override(cfg, conn)
+        pem = cfg.get("pemdb1") or {}
+        cells = P.load_cells(conn, enb_limit=int(pem.get("enb_limit", 0)), locale=pem.get("locale", "kr"),
+                             tac_only=bool(pem.get("tac_only", False)), sectors_per_enb=pem.get("sectors_per_enb"),
+                             scope=P.Scope.from_cfg(pem.get("scope")))
+        shift = set_shift_cfg(_capacity_shift(pem))
+        protect = {c.cell_key for c in cells if c.enb_id in set(shift.all_standby)}
+        protect |= P._route_cell_keys(P.Mobility.from_cfg(pem.get("mobility")).routes_file)
+        minutes = max(1, int(args.minutes))
+        cur = conn.cursor()
+        if args.start:
+            start = datetime.fromisoformat(args.start)
+        else:
+            cur.execute("SELECT MAX(EVENT_TIME) FROM PM_COR_LTE_CALL_1M")
+            last = cur.fetchone()[0]
+            if last is None:
+                print("1분 통계가 비었다 — 평시 구간을 잴 수 없다", flush=True)
+                return 1
+            start = last - timedelta(minutes=minutes)
+        end = start + timedelta(minutes=minutes)
+        sep = "-"
+        cur.execute(
+            "SELECT CONCAT(ENB_ID, %s, CELLNUM), "
+            "SUM(CASE WHEN CALL_TYPE = '5' THEN ATTEMPT ELSE 0 END), "
+            "SUM(CASE WHEN CALL_TYPE <> '5' THEN ATTEMPT ELSE 0 END), SUM(SUBS) "
+            "FROM PM_COR_LTE_CALL_1M WHERE EVENT_TIME >= %s AND EVENT_TIME < %s GROUP BY 1",
+            (sep, start, end))
+        obs = {k: (float(t or 0) / minutes, float(o or 0) / minutes, float(u or 0) / minutes)
+               for k, t, o, u in cur.fetchall()}
+    finally:
+        conn.close()
+    src = f"PM_COR_LTE_CALL_1M {start:%Y-%m-%d %H:%M}~{end:%H:%M} 분 평균"
+    lay = CP.build_layout(cells, pem.get("cell_pick"), protect, obs, source=src)
+    out = Path(args.out or (CP.conf(pem.get("cell_pick")).get("layout_file") or "config/cell_layout.json"))
+    out = out if out.is_absolute() else HERE / out
+    out.write_text(json.dumps(lay, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    r = lay["report"]
+    print(f"셀 배치 파일 {out} — {src}\n  {r['before']:,} → {r['after']:,}셀 (TA 밖 {r['ta_out']:,} · 겹친 자리 "
+          f"{r['site_out']:,}) · 중심부 {r['core']:,} · 외곽 {r['outer']:,} — gen 재시작 뒤 읽힌다", flush=True)
+    return 0
+
+
 def cmd_capacity(args) -> int:
     """배수를 올려가며 한 분을 생성해 시간·크기를 재고 한계를 추정한다.
 
@@ -963,7 +1028,7 @@ def cmd_capacity(args) -> int:
             sectors_per_enb=pem.get("sectors_per_enb"), scope=pem.get("scope"),
             geo_drift_check=str(pem.get("geo_drift_check", "stop")),
             baseline=pem.get("baseline"), fault=pem.get("fault"),
-            capacity_shift=_capacity_shift(pem))
+            capacity_shift=_capacity_shift(pem), cell_pick=pem.get("cell_pick"))
         # **보관 정리를 끈다**(retain 0). 측정 중에 지우면 쓴 바이트를 셀 수
         # 없고, 임시 디렉터리라 어차피 통째로 버린다.
         writer = P.PemdbWriter(conn, mapping,
@@ -1330,6 +1395,11 @@ def cmd_run(args) -> int:
             # 추가 가입자(lte_call 만) 상한 — 미리 만들어 두고 UI 막대 값만큼 쓴다(`set_extra_subs`)
             extra_lte_max=int(pem.get("extra_lte_max", 200_000)),
             extra_home_boost=float(pem.get("extra_home_boost", 1.0)),
+            # 추가 가입자 주기 기록의 페이징 몫(나머지 TAU · 12-09 저녁)
+            extra_paging_share=float(pem.get("extra_paging_share", 0.0)),
+            extra_beat_sec=tuple(pem.get("extra_beat_sec") or (60, 120)),
+            # 생성 셀 고르기(TA 밖 · 겹친 셀 · 셀당 상한 · `cellpick`) — 비면 꺼짐
+            cell_pick=pem.get("cell_pick"),
         )
         # 실시간 주입도 정답을 남긴다 — `_live_truth` 가 활성 집합이 바뀔 때 쓴다
         gen.truth_path = _truth_path(pem, data_dir)
@@ -1632,6 +1702,9 @@ def cmd_run(args) -> int:
                 st[name] = now_t - t_st[0]
                 t_st[0] = now_t
             minute_idx = gen.minute_of(ts)
+            # 셀 상한은 복제 뒤 값으로 지킨다 — 생성 전 상한을 배수로 나눈다(`Generator._capped_cell` · 12-09). 배수는 아래에서
+            # 이 분 값으로 정하므로 여기서는 직전 분 값이다(화면에서 바꾼 첫 분만 한 분 늦다)
+            gen.gen.rep_k = max(1, int(writer.replicator.k or 1))
             rows = gen.records(minute_idx, ts)
             lap("C 생성")
             # 배수 · 범위를 U-Plane 생성 **앞에** 정한다(2026-12-09) — C-Plane 쓰기를 뒤에서 먼저 시작하려면 복제기가 그 분의
@@ -1819,7 +1892,7 @@ def cmd_pemfill(args) -> int:
             sectors_per_enb=pem.get("sectors_per_enb"), scope=pem.get("scope"),
             geo_drift_check=str(pem.get("geo_drift_check", "stop")),
             baseline=pem.get("baseline"), fault=pem.get("fault"),
-            capacity_shift=_capacity_shift(pem),
+            capacity_shift=_capacity_shift(pem), cell_pick=pem.get("cell_pick"),
         )
         gen.truth_path = _truth_path(pem, data_dir)
         mapped = [c for c in gen.cells if c.geo_status == "MAPPED"]
@@ -3217,6 +3290,15 @@ def main(argv=None) -> int:
     # `%` 는 **두 번 적는다.** argparse 가 help 문자열에 `% params` 를 걸므로
     # 한 번만 적으면 `--help` 가 `ValueError: unsupported format character` 로
     # 죽는다 — 그 명령뿐 아니라 **`--help` 전체**가 안 나온다(2026-10-22 발견).
+    cl = sub.add_parser("cell-layout",
+                        help="셀 배치 파일을 만든다 — 고른 셀 · 중심부/외곽 · 넘길 곳 (사람이 부를 때만 · 1분 통계 읽기만)")
+    cl.add_argument("--config")
+    cl.add_argument("--start", help="잴 평시 구간 시작 ISO (기본: 1분 통계 마지막 분에서 --minutes 앞)")
+    cl.add_argument("--minutes", type=int, default=10, help="잴 구간 길이(분 · 기본 10)")
+    cl.add_argument("--out", help="쓸 파일 (기본 pemdb1.cell_pick.layout_file)")
+    cl.add_argument("--host", help="DB 주소만 덮는다 (컨테이너 밖에서 돌릴 때 127.0.0.1)")
+    cl.set_defaults(fn=cmd_cell_layout)
+
     c = sub.add_parser("capacity",
                        help="분당 생성 용량 측정 — 100%% 기준을 정하는 근거")
     c.add_argument("--config")

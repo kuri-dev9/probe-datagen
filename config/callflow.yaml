@@ -142,7 +142,7 @@ steps:
       core_us: [900000, 3000000]       # 실측 중앙 1.4~2.0초 — 로그 균등 중앙 1.64초
       core_msgs: 5
       response_gap: [0.20, 0.55]
-      pgw_from_sgw: true               # 실측 0 → SGW 번호 (SPGW 한 노드)
+      pgw_from_sgw: true               # 실측 0 → 그 셀의 PGW (비었으면 SGW 번호 · 12-09 PGW 따로 나눔)
       old_call_same: 1.0
       end_at_response: true
       # **서비스 호는 꼴이 다르다** (FAIL+R1 ct 3·4 의 S11 실패 12호) —
