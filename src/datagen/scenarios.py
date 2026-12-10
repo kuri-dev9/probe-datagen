@@ -174,6 +174,16 @@ class FaultCfg:
     #: 하한 호를 끈 뒤(F-532) 1.8배로는 대상 호 약 1.6배·Q-11 불량 몫 SA 1.9%(하한 5%)라 장애로 서지 않았다.
     #: B 있는 증설 재현은 `congestion_load` 그대로다. 기본값은 옛 동작(1.8)이고 값은 yaml 이 준다
     daily_load_congestion: float = 1.8
+    #: **몰림 배율을 대상 셀의 일반 호 전체에**(2026-12-10 사용자 「추가 호에도 곱하기를 해서 상한선 근처 또는 넘게」). 셀 배율
+    #: (`BOOSTERS`)은 기본 가입자 호의 셀 추첨에만 걸려, 추가 가입자의 주기 호(페이징 응답 = 받는 쪽 서비스 요청)는 그대로였고
+    #: 평소 호 상한(`normal_cap` 150)이 늘어난 몫을 옆 셀로 밀어냈다 — 서버 실측(F-961 · 12-10 03시) 셀 부하가 평시 약 110 →
+    #: 몰림 중 약 141(×1.18)에 그쳐 혼잡 기준에 닿지 않았다. 켜면 ``crowd_all_kinds`` 의 배율이 걸린 셀에서 ① 평소 호 상한을
+    #: 「평소 상한 × 배율」(절대 상한 `cell_user_cap` 을 넘지 않음)로 올리고 ② 추가 가입자의 일반 호(TAU · 응답 없는 페이징 제외)를
+    #: 같은 배율로 늘린다(늘어난 몫은 다른 추가 가입자가 찾아와 건 호 · 시나리오 호). 새 배율은 없다 — 그 장애의 배율 그대로.
+    #: 끄면 옛 동작
+    crowd_all_calls: bool = False
+    #: 위를 적용하는 장애 종류 — 사람이 몰리는 혼잡 계열만. `transport_cut`(전송 끊김 복구의 재접속)은 넣지 않는다
+    crowd_all_kinds: tuple = ("ran_congestion", "anchor_saturation", "capacity_shift")
     #: 14번에서 품질이 나빠지는 기존 가입자 비율(강도 1.0 일 때 · 2026-11-05 사용자 결정). **초기값**
     congestion_user_share: float = 0.6
     #: 23번에서 몰려서 무너진 가입자 비율(강도 1.0 일 때). 14번과 같은 몫이다. **초기값**
@@ -261,6 +271,12 @@ class FaultCfg:
                      "quake_jitter_depth_km", "quake_surge_intensity", "quake_down_intensity",
                      "quake_down_pct"):
                 setattr(f, k, type(getattr(f, k))(v))
+                continue
+            if k == "crowd_all_calls":
+                f.crowd_all_calls = bool(v)
+                continue
+            if k == "crowd_all_kinds":
+                f.crowd_all_kinds = tuple(str(x) for x in (v or ()))
                 continue
             if k == "quake_down_max_cells":
                 # 빈 값(yaml `~`)은 상한 없음이다(2026-11-16 가안) — `int(None)` 으로 죽지 않게

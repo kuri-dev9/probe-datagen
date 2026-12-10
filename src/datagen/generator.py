@@ -1298,6 +1298,8 @@ class Generator:
     #: 상한에 세지 않는 이동 절차(graphio `codes.MOBILITY_CALL_TYPES` 와 같은 번호 · `_lte_call`)
     MOBILITY_CALL_TYPES = frozenset({5, 10, 11})
     cap_targets: list[list[int]] | None = None
+    #: 이 분 몰림 계열 셀 배율(`pemdb1._boost` 가 분마다 넣는다 · `FaultCfg.crowd_all_calls`) — 없으면 None
+    crowd_boost: dict | None = None
     _cap_slot: float | None = None
     _cap_count: dict[int, int] | None = None
     #: 중심부 · 외곽 배치(`cellpick` 배치 파일 · `set_layout`). ``None`` 이면 예전 추첨이다
@@ -1349,6 +1351,12 @@ class Generator:
         if i is None:
             return cell
         limit = self.cell_cap if scenario or not self.normal_cap else min(self.normal_cap, self.cell_cap)
+        if not scenario and self.normal_cap and self.crowd_boost:
+            # **몰림 셀은 평소 상한도 배율만큼**(`FaultCfg.crowd_all_calls` · 12-10). 늘어난 사람의 호가 평소 호로 뽑혀 150 에서
+            # 옆 셀로 밀려나면 몰림이 대상 셀에 보이지 않는다. 절대 상한은 그대로다(150~200 은 장애 몫 — 위 docstring)
+            b = self.crowd_boost.get(cell.cell_key, 1.0)
+            if b > 1.0:
+                limit = min(self.cell_cap, int(self.normal_cap * b))
         # **복제 배수로 나눈다**(12-09 케이 「서버 4배 복제는 상한을 건 뒤에 콜을 다른 셀로 옮겨 놓는다」) — 복제기는 이 분의
         # 기록을 배수만큼 펼쳐 같은 묶음의 다른 셀(묶음에 셀이 하나면 제자리 · 장애 범위도 제자리)에 놓는다. 셀 i 가 받는 것은
         # 자기 기록 1벌 + 다른 셀 기록 (배수−1)벌이라, 복제 전 상한을 「상한 ÷ 배수」로 두면 복제 뒤에도 셀마다 상한을

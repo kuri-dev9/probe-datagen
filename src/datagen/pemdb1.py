@@ -2903,6 +2903,9 @@ class PemdbGen:
         곱한다.
         """
         out: dict[str, float] = {}
+        #: 몰림 계열 배율만(`FaultCfg.crowd_all_calls`) — 평소 호 상한 올리기와 추가 가입자 일반 호 늘리기가 본다
+        crowd: dict[str, float] = {}
+        on = _scenarios.FAULT.crowd_all_calls
         for sc in active:
             fn = BOOSTERS.get(sc.kind)
             if fn is None or not sc.target.cell_keys:
@@ -2910,6 +2913,9 @@ class PemdbGen:
             f = fn(sc, sc.intensity(minute))
             for k in sc.active_cells_cache:
                 out[k] = out.get(k, 1.0) * f
+                if on and sc.kind in _scenarios.FAULT.crowd_all_kinds:
+                    crowd[k] = crowd.get(k, 1.0) * f
+        self.gen.crowd_boost = {k: v for k, v in crowd.items() if v > 1.0} or None
         return out or None
 
     def _relocator(self, minute: int, active: list[Scenario]):
@@ -3842,10 +3848,25 @@ class PemdbGen:
                     # 거는 쪽(3) · 받는 쪽(4) 서비스 요청을 실측 절차 분포의 3 : 4 비율로. 시나리오 호라 절대 상한(200)에 센다
                     ct = "3" if mr.random() < self._mo_share() else MT_SERVICE_CALL_TYPE
                     cap = "scenario"
+                home = cell
                 rec, cell = gen.base_lte_call(ts, slot_start, at=(sub, cell), cap=cap)
                 extra_ids.add(id(rec))
                 force_ct[id(rec)] = ct
                 yield rec, cell
+                # **몰림 셀의 일반 호는 배율만큼**(`FaultCfg.crowd_all_calls` · 12-10). 기본 가입자 호는 셀 추첨 배율로 늘지만
+                # 추가 가입자의 주기 호는 사는 셀에서 나와 그대로였다 — 일반 호(이 갈래 · TAU 와 응답 없는 페이징 빼고)를 같은
+                # 배율로 맞춘다. 늘어난 몫은 찾아온 사람(다른 추가 가입자)의 호라 시나리오 호로 센다(절대 상한 200). 배율의
+                # 소수부는 전용 난수(`_mt_rng`)로 — 공용 난수를 건드리지 않고, 몰림이 없는 분에는 하나도 뽑지 않는다
+                cb = gen.crowd_boost
+                b = cb.get(home.cell_key, 1.0) if (cb and cap == "normal") else 1.0
+                if b > 1.0:
+                    more = b - 1.0
+                    for _ in range(int(more) + (1 if mr.random() < more - int(more) else 0)):
+                        vis = self.extra_subs[mr.randrange(k)]
+                        r2, c2 = gen.base_lte_call(ts, slot_start, at=(vis, home), cap="scenario")
+                        extra_ids.add(id(r2))
+                        force_ct[id(r2)] = ct
+                        yield r2, c2
 
         #: 폭주 호의 절차 고정 — `id(rec)` → call_type. 재배치로 레코드가 바뀌기 전에 꺼낸다
         force_ct: dict[int, str] = {}
