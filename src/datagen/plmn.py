@@ -48,6 +48,20 @@ class Plmn:
     home: str = "45005"
     imsi_msin_head: str = "03"
     roaming: str = "2340500"
+    #: 추가 가입자(TAU · 페이징만 · `pemdb1._make_extra_subs`)의 IMSI 접두 뒤 두 자리(2026-12-10 사용자 「실제 콜 대역과 나눠」).
+    #: 비면 지금처럼 기본 가입자와 같은 접두다. 주면 홈은 ``home + 이것``, 로머는 ``roaming 앞 5자 + 이것`` 이다 —
+    #: MCC · MNC 는 그대로라 나라 · 사업자 판정(`synth_mdn` 의 MCC 3자 · `normalize`)이 바뀌지 않는다. graphio 는
+    #: 이 접두를 `store.xp_sub_skip_prefixes` 에 적어 가입자별 체감 표에서 뺀다. **시험 환경 전용**이다
+    extra_msin_head: str = ""
+
+    def extra_of(self, prefix: str) -> str:
+        """기본 가입자 접두(`imsi_prefix` 또는 `roaming`) → 추가 가입자 접두. ``extra_msin_head`` 가 비면 그대로"""
+        return prefix[:5] + self.extra_msin_head if self.extra_msin_head else prefix
+
+    @property
+    def extra_prefixes(self) -> tuple[str, ...]:
+        """추가 가입자가 쓰는 접두 둘(홈 · 로머) — graphio `store.xp_sub_skip_prefixes` 에 적을 값. 꺼져 있으면 빈 튜플"""
+        return (self.extra_of(self.imsi_prefix), self.extra_of(self.roaming)) if self.extra_msin_head else ()
 
     @property
     def imsi_prefix(self) -> str:
@@ -93,7 +107,8 @@ class Plmn:
         d = dict(cfg or {})
         p = cls(home=str(d.get("home", cls.home)),
                 imsi_msin_head=str(d.get("imsi_msin_head", cls.imsi_msin_head)),
-                roaming=str(d.get("roaming", cls.roaming)))
+                roaming=str(d.get("roaming", cls.roaming)),
+                extra_msin_head=str(d.get("extra_msin_head") or ""))
         for name, val, n in (("plmn.home", p.home, 5),
                              ("plmn.imsi_msin_head", p.imsi_msin_head, 2),
                              ("plmn.roaming", p.roaming, 7)):
@@ -104,6 +119,12 @@ class Plmn:
                     " 더한 7자다 (규격 `imsi_mcc_mnc_info` 폭).\n"
                     "  한국 45005/03 · 일본 docomo 44010/01 ·"
                     " SoftBank 44020 · KDDI 44050")
+        if p.extra_msin_head and (len(p.extra_msin_head) != 2 or not _DIGITS.match(p.extra_msin_head)
+                                  or p.extra_msin_head in (p.imsi_msin_head, p.roaming[5:])):
+            # 기본 가입자 접두와 같으면 둘을 가를 수 없다 — graphio 가 기본 가입자까지 체감 표에서 뺀다(에러 없이)
+            raise ValueError(
+                f"plmn.extra_msin_head 는 숫자 2자이고 기본 접두 뒤 두 자리"
+                f"({p.imsi_msin_head} · 로밍 {p.roaming[5:]})와 달라야 한다: {p.extra_msin_head!r}")
         if len(p.imsi_prefix) != 7:
             raise ValueError(
                 f"plmn.home + plmn.imsi_msin_head 가 7자가 아니다: "

@@ -2708,6 +2708,9 @@ class PemdbGen:
             s.vendor, s.model = rng.choices(dist.vendor_models, weights=dist.vendor_model_w, k=1)[0]
             # 로머 몫은 `_reseat_subscribers` 와 같다
             s.mcc_mnc = self.plmn.roaming if rng.random() < 0.026 else self.plmn.imsi_prefix
+            # 추가 가입자 접두(`plmn.extra_msin_head` · 비면 그대로) — 난수 흐름은 위 한 번 그대로다(가입자 배치가 바뀌지 않게).
+            # `imsi_mcc_mnc_info` 칸도 이 값에서 나가므로 규격 「IMSI 앞 7자」가 그대로 성립한다
+            s.mcc_mnc = self.plmn.extra_of(s.mcc_mnc)
             s.imsi = synth_imsi(s.mcc_mnc, i)
             s.mdn = synth_mdn(i, s.mcc_mnc)
             s.imei = synth_imei(s.vendor, s.model, i)
