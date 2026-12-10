@@ -664,6 +664,13 @@ pemdb1:
     # 페이징 제외)도 같은 배율로 늘린다. 새 배율은 없다(그 장애의 배율 그대로). false 면 옛 동작(기본 가입자 호의 셀 추첨에만 배율)
     crowd_all_calls: true
     crowd_all_kinds: [ran_congestion, anchor_saturation, capacity_shift]
+    # 기지국(eNB) 꺼짐을 단말 쪽 모양으로(2026-12-10 사용자 · 설계 §13) — 열린 연결은 프로브가 닫은 끝 기록(시도 0 · Cause 비움),
+    # 자동 재접속 없음, 그 사람의 다음 활동이 옆 셀에서 일어날 때 옛 연결 끝 + 새 연결. false 면 옛 동작(다운 직후 전원 한 번 재접속)
+    enb_down_timeout_flow: true
+    # 위가 켜졌을 때 MME 가 S1 끊김을 알아채 스스로 해제(S11 Release Access Bearers · TS 23.401 §5.3.5)하기까지의 초.
+    # 3GPP 에 정해진 값은 없고 S1 SCTP 설정이 정한다(TS 36.412 → RFC 4960). 63 = RFC 4960 기본값(RTO.Min 1초 · 1+2+4+8+16+32초 ·
+    # Path.Max.Retrans 5). 조용한 기지국은 HB.interval 30초가 먼저라 더 늦다. 현장 SCTP 값을 알면 바꾼다
+    enb_down_mme_detect_s: 63
     # 14번에서 품질이 나빠지는 기존 가입자 비율. IMSI 로 고정한다. 초기값(2026-11-05 사용자 결정)
     congestion_user_share: 0.6
     # 23번 혼잡 몫 — 가입자 비율과 처리율 범위(bps). 행사장은 100kbps 안팎(2026-11-06 사용자 결정).

@@ -3745,6 +3745,11 @@ class PemdbGen:
         any_down = any(down.values())
         # `_coerce` 의 기본 핸드오버가 다운 장비로 가지 않게 — 다운이 없는 분에는 `None`
         self._down = down if any_down else None
+        # 기지국 꺼짐 단말 쪽 모양(설계 §13) — 이 분 낸 끝 기록 수(점검용)와, 옛 eNB 가 살아난 사람 정리
+        self.last_enb_flow = collections.Counter()
+        enb_flow = self._enb_flow()
+        if enb_flow:
+            self._enb_orphans_prune(down if any_down else None)
         # **장애 대상 셀의 판정 하한** (2026-10-29 사람 결정 · `FaultCfg.floor_*`).
         # 사람이 위치를 찍어 장애를 넣었는데 그 셀에 호가 분당 0.3건이면
         # 열화를 걸어도 최소 표본(20)이 서지 않아 **아무 데도 안 보인다**
@@ -3781,6 +3786,10 @@ class PemdbGen:
                     for _retry in range(8):
                         rec, cell = gen.base_lte_call(ts, slot_start)
                         if not suppress(cell):
+                            break
+                        # 단말 쪽 모양(설계 §13) — 옆 셀이 닿는 사람은 다시 뽑지 않고 그대로 둔다. 아래 호 루프가 같은 사람을
+                        # 그 옆 셀로 옮긴다(`relocate`) — 꺼진 셀은 무호 그대로, 그 사람의 활동은 옆 셀에서 일어난다
+                        if enb_flow and relocate is not None and relocate(cell) is not None:
                             break
                     else:
                         continue
@@ -3842,7 +3851,10 @@ class PemdbGen:
                 sub = self.extra_subs[j]
                 cell = crowd_x.get(j) or gen.cells[sub.home_cell]
                 if suppress is not None and suppress(cell):
-                    continue
+                    # 기지국 꺼짐 단말 쪽 모양(설계 §13·§17) — 옆 셀이 닿으면 그 주기 기록을 옆 셀에서 낸다(호 루프의 추가 가입자
+                    # 재배치가 같은 사람을 옮긴다). 닿지 않으면 옛 동작처럼 그 분 기록이 없다. 끄면 옛 동작
+                    if not (enb_flow and relocate is not None and relocate(cell) is not None):
+                        continue
                 # **추가 가입자 기록은 TAU 절반 · 페이징 절반**(사용자 12-09 저녁 「tau 절반에 페이징 절반 · 전체 2,500셀에 다
                 # 뿌리는 걸로 · 주변 셀들도 다 부하가 생기는 걸로 보이게」). 사는 셀(`_extra_homes` · 생성 셀 전체에 고르게)에서
                 # 낸다. 페이징은 응답하면 받는 쪽 서비스 요청(4 · 셀에 실제로 붙는 호라 평소 상한에 센다), 응답하지 않으면
@@ -3959,6 +3971,15 @@ class PemdbGen:
             # (`scenarios.fit_minute` · 장애 종류와 무관하게 모든 호에 건다 · 평시엔 0건이다)
             _scenarios.fit_minute(rec, slot_start, lo_down)
             vals = rec.values
+            if enb_flow and vals[i_imsi] in self.__dict__.get("_enb_orphan_map", ()):
+                n0 = len(out)
+                try:
+                    hi = float(vals[i_end] or 0.0) or None
+                except ValueError:
+                    hi = None
+                self._enb_orphan_end(out, ts, slot_start, vals[i_imsi], cell, down if any_down else None, hi=hi)
+                # 옛 연결 끝은 장애가 만든 기록이다 — 복제하지 않는다(`last_norep_rows`)
+                self.last_norep_rows.extend(range(n0, len(out)))
             if is_added:
                 self.last_norep_rows.append(len(out))
             out.append(vals)
@@ -4041,12 +4062,25 @@ class PemdbGen:
                 if mutate is not None:
                     mutate("lte_call", rec, cell)
                 _scenarios.nr_settle(rec)
+                if enb_flow and gen.subs[sub_i].imsi in self.__dict__.get("_enb_orphan_map", ()):
+                    # 위치 갱신도 다음 활동이다 — 옛 연결 끝을 먼저(설계 §13)
+                    n0 = len(out)
+                    try:
+                        hi = float(rec.get("call_end_time") or 0.0) or None
+                    except (TypeError, ValueError):
+                        hi = None
+                    self._enb_orphan_end(out, ts, slot_start, gen.subs[sub_i].imsi, cell,
+                                         down if any_down else None, hi=hi)
+                    self.last_norep_rows.extend(range(n0, len(out)))
                 out.append(rec.values)
         # **매 분 비운다.** 남겨 두면 같은 전환으로 TAU 가 계속 나온다
         gen.tau_events = []
         # 이미 열린 세션 — 다운 장비를 지나면 끊는다. 이번 분 세션 엔진이 그 표식을 읽는다
         if any_down and "lte_call" not in self._blocked:
             out.extend(self._node_down_cuts(minute, ts, slot_start, down, relocate))
+        # 기지국 꺼짐 단말 쪽 모양(설계 §13·§17) — 이 분에 MME 가 끊김을 알아챈 사람의 스스로 해제 기록(다음 활동이 없던 사람만)
+        if enb_flow and "lte_call" not in self._blocked:
+            self._enb_mme_release_due(out, ts, slot_start)
         # 정지 기지국에서 끊긴 사람이 옆 셀에서 **새로 연 연결** — 이번 분 세션 엔진이 새 세션으로 연다(`_reconnect_rec`)
         calls.extend(self.__dict__.pop("_recon_calls", ()))
         # 추가 가입자의 열린 접속 — 기존 정리가 끝난 **뒤**, 자기 난수로(추가 가입자가 0이면 들어가지 않는다)
@@ -4288,7 +4322,11 @@ class PemdbGen:
                 # 연결해야지. 전부는 아니더라도」 · 11-04 「세션은 코어에 살아 있다」를 걷었다). 다운 시각에 세션을
                 # 끊고, 옆 셀이 닿는 사람만 몇 초 뒤 그 셀에서 새로 접속해 새 세션을 연다 — 닿지 않으면 기지국이
                 # 돌아올 때까지 연결이 없다(음영)
-                self._enb_down_cut(s, minute, slot_start, down, hit, relocate, later, seen)
+                if self._enb_flow():
+                    self._enb_down_cut(s, minute, slot_start, down, hit, relocate, later, seen,
+                                       out=out, ts=ts)
+                else:
+                    self._enb_down_cut(s, minute, slot_start, down, hit, relocate, later, seen)
                 continue
             # **SGW·PGW 다운 — 데이터는 다운 시각에 멈춘다**(장애 기록의 초 단위 시작 ·
             # `node_down_set` 의 `AT`). 시작 분이면 그 시각에, 그 뒤 분이면 분 시작에 끊는다 —
@@ -4311,7 +4349,8 @@ class PemdbGen:
         return out
 
     def _enb_down_cut(self, s, minute: int, slot_start: float, down: dict, hit,
-                      relocate, later: list, seen: set) -> None:
+                      relocate, later: list, seen: set, out: list | None = None,
+                      ts: datetime | None = None) -> None:
         """다운 eNB 의 열린 세션 하나 — 다운 시각에 끊고, 옆 셀 재연결을 미룬다(2026-11-26).
 
         * 세션은 다운 시각에 끊는다(`sessions.cut` — FIN 없이 `End` · 비정상 종료).
@@ -4329,10 +4368,130 @@ class PemdbGen:
         if imsi in seen:
             return
         seen.add(imsi)
+        if self._enb_flow() and out is not None and ts is not None:
+            # 단말 쪽 모양(`FaultCfg.enb_down_timeout_flow` · 설계 §13) — 프로브가 닫은 끝 기록 한 건, 자동 재접속 없음.
+            # 다시 붙는 것은 그 사람의 다음 활동이 옆 셀에서 일어날 때다(`_enb_orphan_end`)
+            self._enb_timeout_end(out, ts, slot_start, imsi, s.cell, s.core, t_cut, "timeout")
+            self._enb_orphans[imsi] = (s.cell, s.core, t_cut)
+            return
         dst = relocate(s.cell) if relocate is not None else None
         if dst is not None:
             gap = self.gen.rng.uniform(*_scenarios.DISASTER_RECONNECT_S)
             later.append((imsi, dst, s.core, minute + 1, t_cut + gap, "reconnect"))
+
+    def _enb_flow(self) -> bool:
+        """`FaultCfg.enb_down_timeout_flow` — 가짜 객체(시험)에 `fault` 가 없으면 옛 동작"""
+        f = self.__dict__.get("fault")
+        return bool(getattr(f, "enb_down_timeout_flow", False))
+
+    @property
+    def _enb_orphans(self) -> dict:
+        """꺼진 eNB 에서 연결이 닫힌 뒤 **아직 다음 활동이 없는 사람** — IMSI → (옛 셀, 코어, 닫힌 시각).
+
+        MME 는 그 사람의 문맥을 옛 eNB 에 둔 채 아무것도 하지 않는다(사용자 §13). 다음 활동이 옆 셀에서 일어나면
+        옛 연결 끝 기록을 내고 지운다(`_enb_orphan_end`). 그 전에 MME 가 끊김을 알아채면(`enb_down_mme_detect_s`) 해제 기록을
+        내고 지운다(`_enb_mme_release_due`). 옛 eNB 가 살아나면 지운다 — 그 뒤 활동은 평소 접속이다
+        """
+        return self.__dict__.setdefault("_enb_orphan_map", {})
+
+    def _enb_orphans_prune(self, down: dict | None) -> None:
+        """옛 eNB 가 다운 집합에서 빠진(복구된) 사람은 지운다"""
+        orph = self.__dict__.get("_enb_orphan_map")
+        if not orph:
+            return
+        dead = set(down["ENB"]) if down else set()
+        for k in [k for k, v in orph.items() if str(v[0].enb_id) not in dead]:
+            del orph[k]
+
+    #: 끝 기록에서 0 으로 두는 플래그 — 이름이 ``_flag`` 로 끝나는 칸 전부(`OngoingFlag` 는 끝 표시라 건드리지 않는다)
+    @staticmethod
+    def _flag_cols(idx: dict) -> list[str]:
+        return [k for k in idx if k.endswith("_flag")]
+
+    #: 비우는 Cause·시각 — 해제(S1 해제 요청·명령)와 오류 구간. 프로브가 닫은 기록에는 해제가 오가지 않았다
+    _ENB_END_CLEAR = ("UEContextReleaseRequest", "UEContextRelease", "first_error", "last_error", "s1ap_error")
+
+    def _enb_timeout_end(self, out: list, ts: datetime, slot_start: float, imsi: str, cell0, core,
+                         t_end: float, kind: str, hi: float | None = None) -> list | None:
+        """꺼진 eNB 의 연결 끝 기록 한 건(LTE_CALL) — **시도가 아니다**(설계 §13).
+
+        ``kind`` 가 ``"timeout"`` 이면 다운 때 프로브가 닫은 기록, ``"old"`` 면 다음 활동 때 옛 연결을 닫은 기록이다.
+        모양은 같다 — 셀은 꺼진 eNB, 코어는 그 세션 것, 시도·성공·절단 플래그 0, 해제·오류 Cause 비움(실패 Cause 를
+        만들지 않는다). 끝 시각 하한은 ``t_end`` 이고 이 분 안이다(`fit_minute`). ``hi`` 를 주면 그 시각(다음 활동의 끝)
+        보다 앞에 둔다 — 옛 연결이 닫힌 뒤 새 연결이다. 판정(D4 「무호」· 콜 수)은 시도만 세므로
+        이 기록은 호로 잡히지 않는다. 낸 수는 `last_enb_flow` 에 센다(점검용)
+        """
+        gen = self.gen
+        sub = self._person(imsi)
+        if sub is None:
+            return None
+        rec, cell = gen.base_lte_call(ts, slot_start, at=(sub, cell0))
+        self._coerce(rec, cell, force_call_type="3")
+        idx = gen.index["lte_call"]
+        for k in self._flag_cols(idx):
+            rec.set(k, 0)
+        for k in idx:
+            if k.startswith(self._ENB_END_CLEAR) and (k.endswith("_Cause") or k.endswith("_Time")):
+                rec.set(k, "")
+        # 끝 셀도 꺼진 eNB 다 — `_coerce` 의 기본 핸드오버가 끝 셀을 옆으로 옮겨 놓을 수 있다(점검 143건 중 7건)
+        for k in idx:
+            if k.startswith("Last_") and ("First_" + k[5:]) in idx:
+                rec.set(k, rec.values[idx["First_" + k[5:]]])
+        rec.set("MME_ID", core[0]); rec.set("SGW_ID", core[1]); rec.set("PGW_ID", core[2])
+        _scenarios.nr_settle(rec)
+        _scenarios.fit_minute(rec, slot_start, t_end)
+        if hi is not None:
+            # 구간 [하한, hi − 0.1] 로 — `fit_minute` 의 위끝(slot + 59.95)을 hi 에 맞춘 가상 분으로 한 번 더 건다
+            _scenarios.fit_minute(rec, min(slot_start, hi - 60.05), max(t_end, slot_start))
+        if kind == "release":
+            # MME 의 스스로 해제(S11 Release Access Bearers) — **끝 시각만** 알아챈 시각에 둔다(설계 §18 · 로이·베라). S1 이 끊긴 뒤라
+            # S1AP 해제 메시지가 없으므로 해제 칸(`UEContextRelease_*`)은 위에서 비운 그대로다 — 채우면 프로브가 보지 못한 정상 해제를
+            # 관측한 것처럼 된다. LTE_CALL 에 S11 메시지 칸은 없다. 시도 0 · 새 Cause 없음
+            _scenarios.fit_minute(rec, t_end - 59.95, t_end)
+        out.append(rec.values)
+        cnt = self.__dict__.setdefault("last_enb_flow", collections.Counter())
+        cnt[kind] += 1
+        return rec.values
+
+    def _enb_mme_release_due(self, out: list, ts: datetime, slot_start: float) -> None:
+        """이 분 안에 **MME 가 끊김을 알아챈 사람** — 아직 다음 활동이 없으면 해제 기록 한 건 내고 명부에서 지운다.
+
+        알아챈 시각 = 닫힌 시각 + `enb_down_mme_detect_s`. 그 뒤의 다음 활동은 옛 연결이 이미 정리된 평소 접속이다
+        (옛 연결 끝을 다시 내지 않는다). 호 루프 **뒤**에 부른다 — 같은 분에 알아채기 전 활동이 있었으면 그쪽이 먼저 지웠다
+        """
+        orph = self.__dict__.get("_enb_orphan_map")
+        if not orph:
+            return
+        det = float(getattr(self.__dict__.get("fault"), "enb_down_mme_detect_s", 63.0))
+        end = slot_start + 60.0
+        for imsi in [k for k, v in orph.items() if v[2] + det < end]:
+            old, core, t_cut = orph.pop(imsi)
+            self._enb_timeout_end(out, ts, slot_start, imsi, old, core, max(t_cut + det, slot_start), "release")
+
+    def _enb_orphan_end(self, out: list, ts: datetime, slot_start: float, imsi: str, cell, down,
+                        hi: float | None = None) -> None:
+        """다음 활동이 **살아 있는 다른 eNB** 에서 일어났다 — 옛 연결 끝 기록을 먼저 내고 지운다.
+
+        그 활동(호 · 위치 갱신)이 곧 새 연결이다 — 따로 재접속 기록을 만들지 않는다(사용자 「새로운 데이터가 올라오면 기존
+        연결 종료하고 새로운쪽으로 연결」). 같은 eNB(복구 뒤)면 그냥 지운다
+        """
+        orph = self.__dict__.get("_enb_orphan_map")
+        if not orph or imsi not in orph:
+            return
+        old, core, t_cut = orph[imsi]
+        if str(cell.enb_id) == str(old.enb_id):
+            del orph[imsi]
+            return
+        if down and str(cell.enb_id) in down["ENB"]:
+            return
+        del orph[imsi]
+        det = float(getattr(self.__dict__.get("fault"), "enb_down_mme_detect_s", 63.0))
+        if hi is not None and hi > t_cut + det:
+            # 이 활동보다 MME 가 먼저 알아챘다(같은 분 안) — 옛 연결은 MME 해제로 끝났고 이 활동은 평소 접속이다
+            self._enb_timeout_end(out, ts, slot_start, imsi, old, core, max(t_cut + det, slot_start), "release")
+            return
+        self._enb_timeout_end(out, ts, slot_start, imsi, old, core, max(t_cut, slot_start), "old", hi=hi)
+        self.__dict__.setdefault("last_enb_flow", collections.Counter())["moved"] += 1
 
     def _person(self, imsi: str):
         """정지 기록을 낼 사람 — 기존 가입자, 없으면 추가 가입자(`extra_by_imsi`). 둘 다 아니면 None"""
@@ -4403,6 +4562,11 @@ class PemdbGen:
                 if hit[0] == "ENB":
                     # 세션 쪽 `_enb_down_cut` 와 같다 — 끊고, 옆 셀이 있으면 재연결 기록(다음 분 한 건)
                     t_cut = at if (at is not None and at >= slot_start) else slot_start + 0.5
+                    if self._enb_flow():
+                        # 단말 쪽 모양(설계 §13) — 끝 기록 한 건, 다음 활동 때 옛 연결 끝(`_enb_orphan_end`)
+                        self._enb_timeout_end(out, ts, slot_start, imsi, cell, core, t_cut, "timeout")
+                        self._enb_orphans[imsi] = (cell, core, t_cut)
+                        continue
                     dst = relocate(cell) if relocate is not None else None
                     if dst is not None:
                         gap = self.gen.rng.uniform(*_scenarios.DISASTER_RECONNECT_S)

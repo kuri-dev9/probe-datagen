@@ -184,6 +184,20 @@ class FaultCfg:
     crowd_all_calls: bool = False
     #: 위를 적용하는 장애 종류 — 사람이 몰리는 혼잡 계열만. `transport_cut`(전송 끊김 복구의 재접속)은 넣지 않는다
     crowd_all_kinds: tuple = ("ran_congestion", "anchor_saturation", "capacity_shift")
+    #: **기지국(eNB) 꺼짐을 단말 쪽에서 본 모양으로**(2026-12-10 사용자 「LTE-CALL-KPI, TRANSPORT 모두 timeout 으로 종료 … 그
+    #: 타임아웃 이후 MME 는 아무것도 안해. 그러다 인근 다른 셀이나 enb 로 새로운 데이터가 올라오면 기존 연결 종료하고 새로운쪽으로
+    #: 연결」 · 설계 §13). 켜면 ① 꺼진 eNB 에 열려 있던 연결마다 LTE_CALL 끝 기록을 한 건 낸다 — 프로브가 닫은 모양(시도·성공
+    #: 플래그 0 · 해제·오류 Cause 비움 · 꺼진 eNB) ② 다운 직후 모두가 한 번씩 다시 붙던 자동 재접속을 걷는다 ③ 그 사람의 **다음
+    #: 활동**(호 · 위치 갱신)이 닿는 옆 셀에서 일어날 때 옛 연결 끝 기록(위와 같은 모양 · 옛 eNB)을 먼저 내고 그 활동이 새 연결이
+    #: 된다 ④ 억제 종류(SC-17 · 32번)의 꺼진 셀 호를 다른 사람으로 다시 뽑지 않고 같은 사람이 옆 셀에서 건다(「옆 셀 닿는 사람」
+    #: 규칙 그대로 · 새 비율 없음). TRANSPORT 는 지금처럼 FIN·RST 없는 끝이다. 끄면 옛 동작
+    enb_down_timeout_flow: bool = False
+    #: 위가 켜졌을 때 **MME 가 S1 끊김을 알아채는 시간(초)** — 그때 MME 가 스스로 해제한다(TS 23.401 §5.3.5 · S11 Release Access
+    #: Bearers). 3GPP 에는 정해진 시간이 없고 S1 의 SCTP 설정이 정한다(TS 36.412 → RFC 4960). 기본 63초는 **RFC 4960 기본값**이다 —
+    #: RTO.Min 1초에서 시작해 두 배씩 1+2+4+8+16+32초, Path.Max.Retrans 5회째 실패로 끊김 확정. 신호가 오가던 기지국 기준이고
+    #: 조용한 기지국은 HB.interval 30초를 먼저 기다려 더 늦다. 현장 SCTP 값을 알면 그 값으로 바꾼다(2026-12-10 사용자 「3gpp 규격상
+    #: 얼마나 지나야 해제가 되는지 확인해보고 그대로」 · 케이)
+    enb_down_mme_detect_s: float = 63.0
     #: 14번에서 품질이 나빠지는 기존 가입자 비율(강도 1.0 일 때 · 2026-11-05 사용자 결정). **초기값**
     congestion_user_share: float = 0.6
     #: 23번에서 몰려서 무너진 가입자 비율(강도 1.0 일 때). 14번과 같은 몫이다. **초기값**
@@ -274,6 +288,12 @@ class FaultCfg:
                 continue
             if k == "crowd_all_calls":
                 f.crowd_all_calls = bool(v)
+                continue
+            if k == "enb_down_timeout_flow":
+                f.enb_down_timeout_flow = bool(v)
+                continue
+            if k == "enb_down_mme_detect_s":
+                f.enb_down_mme_detect_s = float(v)
                 continue
             if k == "crowd_all_kinds":
                 f.crowd_all_kinds = tuple(str(x) for x in (v or ()))
