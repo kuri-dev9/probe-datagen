@@ -151,9 +151,8 @@ def test_retransmission_is_not_tied_to_payload(monkeypatch):
     가까워져 `U-12` 탐지가 죽는다. 패킷 수 둘은 `U-15` 와 무관하고,
     묶으면 평균 패킷 크기가 고정된다.
 
-    `generator.uplane_rec` 이 어느 필드에 `u` 를 넘기는지를 직접 본다 —
-    레코드를 만들려면 셀·가입자가 있어야 해서 `Sampler.numeric` 호출을
-    가로챈다.
+    경로가 둘이다(2026-12-10 패턴 재사용 · 812ae2d). 옛 추첨(`_uplane_rec_draw`)은 어느 필드에 `u` 를 넘기는지
+    소스로 보고, 패턴 묶음의 양 칸(`_UpNumStream._refill`)은 실제로 채워 값으로 본다.
     """
     seen: dict[str, bool] = {}
 
@@ -168,8 +167,28 @@ def test_retransmission_is_not_tied_to_payload(monkeypatch):
 
     from datagen import generator
 
-    src = inspect.getsource(generator.Generator.uplane_rec)
+    src = inspect.getsource(generator.Generator._uplane_rec_draw)
     assert 'u=u_thr if f in ("PayloadSize", "ThroughputTime")' in src, (
         "공유 대상이 바뀌었다 — 이 테스트의 전제를 다시 읽어라"
     )
     assert "RetransPacketCount" not in src.split("u_thr if f in")[1][:120]
+
+    # 패턴 묶음 — 모든 칸에 같은 분위수 표를 주면, 분위수를 나눠 쓰는 칸만 값이 같다
+    import random
+    from types import SimpleNamespace as NS
+
+    kinds = ("PacketCount", "PayloadPacketCount", "PayloadSize", "ThroughputTime", "RetransPacketCount")
+    names = [f"Traffic_Total_{d}_{f}" for d in ("Uplink", "Dnlink") for f in kinds]
+    deciles = [1000 * i for i in range(11)]
+    smp = NS(p=NS(numeric={n: deciles for n in names}), TAIL_K=1)
+    gen = NS(samplers={"transport": smp}, index={"transport": {n: i for i, n in enumerate(names)}},
+             rng=random.Random(1), up_num_block=1024, success_only=False)
+    stream = generator._UpNumStream(gen, "transport")
+    stream._refill()
+    col = {names[ks[0]]: arr for ks, arr, _scaled in stream.cols}
+    for d in ("Uplink", "Dnlink"):
+        size = col[f"Traffic_Total_{d}_PayloadSize"]
+        assert col[f"Traffic_Total_{d}_ThroughputTime"] == size
+        for f in ("PacketCount", "PayloadPacketCount", "RetransPacketCount"):
+            assert col[f"Traffic_Total_{d}_{f}"] != size, f
+        assert col[f"Traffic_Total_{d}_RetransPacketCount"] != col[f"Traffic_Total_{d}_PayloadPacketCount"]
