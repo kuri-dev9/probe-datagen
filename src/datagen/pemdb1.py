@@ -1010,7 +1010,19 @@ class Distributions:
         return self.rng.choices(pool, weights=weights, k=1)[0]
 
     def call_type(self) -> str:
-        return self._pick(self.call_types, self.call_type_w)
+        return self._pick(self.call_types, self._ct_w_now or self.call_type_w)
+
+    #: 이 분 호 종류 가중 — 깊은 새벽에 TAU 몫을 올린 것(`set_ct_lift`). None 이면 실측 가중 그대로
+    _ct_w_now: list | None = None
+
+    def set_ct_lift(self, lift: float, keep=frozenset({"5"})) -> None:
+        """이 분 TAU(``keep``) 추첨 가중에 ``lift`` 를 곱한다(2026-12-11 · `generator.tau_lift`) — 1 이면 실측 그대로.
+
+        콜 총수(`_volume`)는 그대로고 그 안의 몫만 바뀐다. 새벽에 실제 사용 호는 깊게 줄고 TAU 는 옛 얕은 곡선만큼만 준다"""
+        if abs(lift - 1.0) < 1e-9:
+            self._ct_w_now = None
+            return
+        self._ct_w_now = [w * lift if str(v) in keep else w for v, w in zip(self.call_types, self.call_type_w)]
 
     def apn(self) -> str:
         return self._pick(self.apns, self.apn_w)
@@ -3732,6 +3744,9 @@ class PemdbGen:
         # U-Plane 도 자연히 멈춘다 — 세션이 호에서 파생되므로 따로 막을 필요가
         # 없고, 그 인과를 끊어 두면 "호는 0인데 트래픽은 있다"가 된다.
         n_calls = 0 if "lte_call" in self._blocked else gen._volume("lte_call", ts)
+        # 깊은 새벽(12-11 · `generator.NIGHT`) — 콜 총수는 깊은 곡선, 그 안의 TAU 몫은 옛 얕은 곡선만큼. 곡선 끔이면 실측 몫
+        from .generator import NIGHT_KEEP_CALL_TYPES, tau_lift
+        self.dist.set_ct_lift(tau_lift(gen.curve_time(ts).hour) if gen.diurnal else 1.0, NIGHT_KEEP_CALL_TYPES)
         # **장애가 없는 분에도 부른다** — 창이 끝난 분에 `None` 으로 되돌려야
         # 가중이 평시로 돌아온다
         gen.set_weight_boost(self._boost(minute, active))

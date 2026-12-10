@@ -116,14 +116,68 @@ DIURNAL_WEIGHT: dict[str, float] = {
 }
 
 
+#: **깊은 새벽**(2026-12-11 사용자 「기본 16만 콜이면 6~18만 정도로 차이가 많이 나야 해 · 새벽에는 TRANSPORT · HTTP · DNS 같은
+#: 사용은 확 줄고 추가 사용자처럼 TAU 가 많은 게 맞다」). 옛 값은 콜 수에 곡선의 25%만 걸려(`lte_call` 0.25) 04시가 피크의
+#: 0.875배였다 — 서버 실측 13~18만. 켜면
+#:
+#: * 곡선 **모양**(`DIURNAL` · 설정 `pemdb1.clock.curve`)은 그대로 두고 깊이만 바꾼다 — ``DIURNAL[h] ** k``. ``k`` 는
+#:   곡선 최저칸이 ``call_floor``(사용자 6/18 = 1/3)가 되게 정한다. 피크(1.0)는 그대로라 「피크 = 설정 생성량」이 안 깨진다
+#: * 콜 수는 그 깊은 곡선을 그대로 탄다(`lte_call` 가중 1.0). 호당 세션 · 세션당 바이트는 옛 가중 그대로 같은 깊은 곡선에
+#:   걸리므로 U-Plane(TRANSPORT · HTTP · DNS 세션 수 · 바이트)은 콜보다 크게 준다(04시 세션 ≈ 1/7 · 바이트 ≈ 1/21)
+#: * TAU(`call_type` 5)는 옛 얕은 콜 곡선만큼만 준다 — 콜 총수는 깊은 곡선 그대로 두고 그 안의 TAU 몫을 올린다(`tau_lift`)
+#:
+#: 끄면(`pemdb1.clock.night.on: false`) 옛 동작 그대로다. 모듈 기본은 꺼짐 — 데몬 · gen-ui 가 설정에서 켠다(`set_night`)
+NIGHT: dict = {"on": False, "call_floor": 1.0 / 3.0}
+#: 깊은 곡선에서 계열별 진폭 — 없는 계열은 `DIURNAL_WEIGHT` 그대로다
+NIGHT_WEIGHT: dict[str, float] = {"lte_call": 1.0}
+#: 새벽에도 덜 줄이는 호 종류 — TAU. 옛 얕은 콜 곡선(`DIURNAL_WEIGHT["lte_call"]`)만큼 준다
+NIGHT_KEEP_CALL_TYPES = frozenset({"5"})
+
+
+def set_night(cfg) -> None:
+    """설정 `pemdb1.clock.night`(``{on, call_floor}`` 또는 bool)로 깊은 새벽을 켜고 끈다. 비면 **켬**(12-11 기본)."""
+    if isinstance(cfg, bool):
+        cfg = {"on": cfg}
+    cfg = cfg if isinstance(cfg, dict) else {}
+    floor = float(cfg.get("call_floor", 1.0 / 3.0) or 1.0 / 3.0)
+    if not 0 < floor <= 1:
+        raise RuntimeError(f"pemdb1.clock.night.call_floor 는 0 초과 1 이하여야 한다: {floor}")
+    NIGHT.update({"on": bool(cfg.get("on", True)), "call_floor": floor})
+
+
+def _night_k() -> float:
+    """깊이 지수 — 곡선 최저칸 ``m`` 이 ``call_floor`` 가 되게(``m ** k = floor``). 곡선이 평탄하거나 이미 더 깊으면 1(그대로)."""
+    m = min(DIURNAL)
+    f = float(NIGHT["call_floor"])
+    if m >= 1.0 or m <= 0 or f >= m:
+        return 1.0
+    return math.log(f) / math.log(m)
+
+
 def diurnal_factor(hour: int, series: str = "", weight: float | None = None) -> float:
     """시간대 배율. ``series`` 의 진폭 축소를 반영한다.
 
     `_volume`(개수)과 `_traffic_scale`(크기)이 **같은 함수**를 쓴다 — 두 자리가
     따로 계산하면 한쪽만 고쳐질 때 총 트래픽 배수가 조용히 달라진다.
+    깊은 새벽(`NIGHT`)이면 곡선 칸을 ``DIURNAL[h] ** k`` 로 깊게 하고 `lte_call` 은 그 곡선을 그대로 탄다.
     """
-    w = DIURNAL_WEIGHT.get(series, 1.0) if weight is None else weight
-    return 1.0 - w * (1.0 - DIURNAL[hour % 24])
+    c = DIURNAL[hour % 24]
+    if NIGHT["on"]:
+        c = c ** _night_k()
+        w = NIGHT_WEIGHT.get(series, DIURNAL_WEIGHT.get(series, 1.0)) if weight is None else weight
+    else:
+        w = DIURNAL_WEIGHT.get(series, 1.0) if weight is None else weight
+    return 1.0 - w * (1.0 - c)
+
+
+def tau_lift(hour: int) -> float:
+    """깊은 새벽에서 TAU 추첨 가중에 곱할 배율 — 옛 얕은 콜 곡선 ÷ 깊은 콜 곡선(피크 1 · 04시 ≈ 2.6). 꺼짐이면 1."""
+    if not NIGHT["on"]:
+        return 1.0
+    c = DIURNAL[hour % 24]
+    shallow = 1.0 - DIURNAL_WEIGHT.get("lte_call", 1.0) * (1.0 - c)
+    deep = diurnal_factor(hour, "lte_call")
+    return shallow / deep if deep > 0 else 1.0
 
 _STRINGY = (
     "IMSI", "MDN", "IMEI", "ServiceCode", "PayCode", "Gender", "Age", "Vendor",

@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from .. import raw_parquet
 from ..control import KINDS, T_HISTORY, get_config, list_faults, set_config
-from ..generator import Groups, diurnal_factor, set_curve
+from ..generator import Groups, diurnal_factor, set_curve, set_night
 from ..pemdb1 import BLOCKABLE_SERIES, CPLANE_SERIES
 from .common import _cells, _cfg, _connect, _cplane_root, _enb_names, _pem_cfg
 
@@ -496,6 +496,7 @@ def _curve_rows() -> list[dict]:
     """시간대 곡선 24칸 — **설정 곡선(`pemdb1.clock.curve`)을 먼저 얹는다.** 데몬과 같은
     규칙이다(`cli` 가 기동 때 `set_curve`). 안 얹으면 yaml 을 고쳐도 화면만 코드 기본값을 그린다."""
     set_curve((_pem_cfg().get("clock") or {}).get("curve"))
+    set_night((_pem_cfg().get("clock") or {}).get("night"))      # 데몬과 같은 깊은 새벽(12-11)
     return [{"h": h,
              "call": round(diurnal_factor(h, "lte_call"), 3),
              "sess": round(diurnal_factor(h, "uplane_sessions"), 3),

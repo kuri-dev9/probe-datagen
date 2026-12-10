@@ -1472,8 +1472,9 @@ def cmd_run(args) -> int:
         quake_done: set[int] = set()     # CM_QUAKE_EVENT 를 이미 적은 fault(27번)
         # 기본값은 설정(`pemdb1.clock`), UI 저장값(DB)이 이긴다 — `volume_pct` 와 같다
         clk = pem.get("clock") or {}
-        from .generator import set_curve
+        from .generator import set_curve, set_night
         set_curve(clk.get("curve"))          # 곡선 정본은 설정이다(`generator.set_curve`)
+        set_night(clk.get("night"))          # 깊은 새벽(12-11 · 비면 켬 · `generator.NIGHT`)
         di_default = "false" if clk.get("diurnal") is False else "true"
         vo_default = str(60.0 * float(clk.get("virtual_offset_min", 0) or 0))
         di_now = str(control.get_config(conn, "diurnal", di_default)).lower() != "false"
