@@ -542,6 +542,13 @@ class _UpNumStream:
                     values[kd] = str(cap)
 
 
+
+def _cap_blocked(g, j: int) -> bool:
+    """셀 j 가 이 분 꺼진 eNB 의 셀인가(`Generator.cap_block`) — 상한 넘김의 받는 쪽에서 뺀다. 속성이 없는 객체(시험의
+    가짜 생성기)면 거르지 않는다(옛 동작)"""
+    b = getattr(g, "cap_block", None)
+    return bool(b) and str(g.cells[j].enb_id) in b
+
 class Generator:
     """셀 마스터 + 프로파일 + 시나리오로 1분치 XDR 레코드를 만든다."""
 
@@ -1411,6 +1418,9 @@ class Generator:
     cap_spill_any: bool = False
     _spill_order: list[int] | None = None
     _spill_at: int = 0
+    #: 이 분 꺼진 eNB(문자열 ID · `pemdb1` 이 분마다 넣는다 · `fault.enb_down_timeout_flow`) — 상한 넘김이 이 eNB 의 셀로
+    #: 옮겨 놓지 않는다(`_capped_cell` · `_spill_cell`). ``None`` 이면 거르지 않는다(옛 동작)
+    cap_block: set[str] | None = None
     #: 이 분 몰림 계열 셀 배율(`pemdb1._boost` 가 분마다 넣는다 · `FaultCfg.crowd_all_calls`) — 없으면 None
     crowd_boost: dict | None = None
     _cap_slot: float | None = None
@@ -1483,7 +1493,7 @@ class Generator:
         if cnt.get(i, 0) >= limit:
             targets = self.cap_targets[i] if self.cap_targets and i < len(self.cap_targets) else ()
             for j in targets:
-                if cnt.get(j, 0) < limit:
+                if cnt.get(j, 0) < limit and not _cap_blocked(self, j):
                     i = j
                     cell = self.cells[j]
                     break
@@ -1517,7 +1527,8 @@ class Generator:
         cnt, order = self._cap_count, self._spill_order
         while self._spill_at < len(order):
             j = order[self._spill_at]
-            if cnt.get(j, 0) < limit:
+            # 꺼진 eNB 의 셀은 건너뛴다 — 분 안에서 꺼짐이 바뀌지 않으므로(`pemdb1` 이 분 시작에 넣는다) 가리키는 자리를 넘겨도 된다
+            if cnt.get(j, 0) < limit and not _cap_blocked(self, j):
                 return j
             self._spill_at += 1
         return None

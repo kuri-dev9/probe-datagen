@@ -3750,6 +3750,11 @@ class PemdbGen:
         enb_flow = self._enb_flow()
         if enb_flow:
             self._enb_orphans_prune(down if any_down else None)
+        # **꺼진 eNB 의 셀로는 상한 넘김 콜을 옮겨 놓지 않는다**(12-10 서버 F-977 「18. 케이블 단선 지역 불통」 · 에스터).
+        # 억제(`suppress`)는 호를 만들기 전 셀을 보는데, 상한 넘김(`Generator._capped_cell`)은 그 뒤에 셀을 바꾼다 — 꺼진 셀은
+        # 호가 0 이라 「덜 찬 셀」 맨 앞에 서서 추가 가입자 주기 호 · 넘친 평소 호를 받아, 복제 ×4 로 셀당 분당 150 남짓이
+        # 들어갔다. 이 분에 꺼진 eNB 를 넘김 후보에서 뺀다. 스위치는 단말 쪽 모양과 같다(끄면 옛 동작)
+        gen.cap_block = ({str(e) for e in down["ENB"]} or None) if (enb_flow and any_down) else None
         # **장애 대상 셀의 판정 하한** (2026-10-29 사람 결정 · `FaultCfg.floor_*`).
         # 사람이 위치를 찍어 장애를 넣었는데 그 셀에 호가 분당 0.3건이면
         # 열화를 걸어도 최소 표본(20)이 서지 않아 **아무 데도 안 보인다**
