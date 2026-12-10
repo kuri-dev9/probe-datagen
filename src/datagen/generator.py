@@ -1298,6 +1298,12 @@ class Generator:
     #: 상한에 세지 않는 이동 절차(graphio `codes.MOBILITY_CALL_TYPES` 와 같은 번호 · `_lte_call`)
     MOBILITY_CALL_TYPES = frozenset({5, 10, 11})
     cap_targets: list[list[int]] | None = None
+    #: 넘길 곳(``cap_targets``)이 다 찼을 때 덜 찬 셀 전체에서 찾는다(`_capped_cell` · 12-10 · `cell_pick.cap_spill_any`).
+    #: 찾는 순서는 중심부 셀 → 외곽 셀(`_spill_order`), 분마다 앞에서부터 — 분 안에서는 세는 수가 늘기만 하므로 한 번 찬
+    #: 셀로 돌아가지 않는다(가리키는 자리 ``_spill_at`` 만 앞으로 간다)
+    cap_spill_any: bool = False
+    _spill_order: list[int] | None = None
+    _spill_at: int = 0
     #: 이 분 몰림 계열 셀 배율(`pemdb1._boost` 가 분마다 넣는다 · `FaultCfg.crowd_all_calls`) — 없으면 None
     crowd_boost: dict | None = None
     _cap_slot: float | None = None
@@ -1346,11 +1352,13 @@ class Generator:
         — 셀을 지어내지도, 호를 버리지도 않는다"""
         if self._cap_slot != slot_start:
             self._cap_slot, self._cap_count = slot_start, {}
+            self._spill_at = 0
         cnt = self._cap_count
         i = self.cell_index.get(cell.cell_key)
         if i is None:
             return cell
         limit = self.cell_cap if scenario or not self.normal_cap else min(self.normal_cap, self.cell_cap)
+        base_limit = limit
         if not scenario and self.normal_cap and self.crowd_boost:
             # **몰림 셀은 평소 상한도 배율만큼**(`FaultCfg.crowd_all_calls` · 12-10). 늘어난 사람의 호가 평소 호로 뽑혀 150 에서
             # 옆 셀로 밀려나면 몰림이 대상 셀에 보이지 않는다. 절대 상한은 그대로다(150~200 은 장애 몫 — 위 docstring)
@@ -1364,6 +1372,7 @@ class Generator:
         k = max(1, int(getattr(self, "rep_k", 1) or 1))
         if k > 1:
             limit = max(1, limit // k)
+            base_limit = max(1, base_limit // k)
         if cnt.get(i, 0) >= limit:
             targets = self.cap_targets[i] if self.cap_targets and i < len(self.cap_targets) else ()
             for j in targets:
@@ -1371,8 +1380,40 @@ class Generator:
                     i = j
                     cell = self.cells[j]
                     break
+            else:
+                # **이웃이 다 찼으면 덜 찬 셀 전체에서**(12-10 · 조사-오판안닫힘 · 로이 답 「평시 150 미만을 복제 · 추가 콜 ·
+                # 이웃 포화 뒤에도 지킨다」). 전에는 제자리에 남았다 — 서버(복제 4배 · 추가 콜)는 중심부 12구 셀만으로 평소 콜을
+                # 다 받지 못해 170 이상인 셀이 평소 122개였고(최대 273), graphio 가 그것을 「셀 혼잡」으로 잡았다. 넘기는 셀의
+                # 상한은 **배율을 얹지 않은 평소 상한**이다(몰림은 그 셀의 일이지 받는 셀의 일이 아니다). 그래도 다 찼으면
+                # 그대로 둔다 — 셀을 지어내지도 호를 버리지도 않는다
+                # **평소 콜만**이다(12-10 에스터 시험3) — 장애(시나리오) 콜까지 넘기면 장애와 무관한 셀이 200 까지 찬다.
+                # 시나리오 콜은 옛 동작대로 이웃에서만 찾고, 다 찼으면 제자리다
+                spill = (self._spill_cell(base_limit)
+                         if getattr(self, "cap_spill_any", False) and not scenario else None)
+                if spill is not None:
+                    i, cell = spill, self.cells[spill]
         cnt[i] = cnt.get(i, 0) + 1
         return cell
+
+    def _spill_cell(self, limit: int) -> int | None:
+        """덜 찬 셀 하나(`cap_spill_any`) — 없거나 꺼져 있으면 None. 순서는 중심부 → 외곽(배치가 없으면 셀 목록 순서)"""
+        if not self.cap_spill_any:
+            return None
+        if self._spill_order is None or len(self._spill_order) != len(self.cells):
+            mask = self.core_mask or [True] * len(self.cells)
+            r = random.Random(len(self.cells))       # 순서는 셀 목록에만 기댄다 — 재시작해도 같다
+            core = [j for j, m in enumerate(mask) if m]
+            outer = [j for j, m in enumerate(mask) if not m]
+            r.shuffle(core)
+            r.shuffle(outer)
+            self._spill_order = core + outer
+        cnt, order = self._cap_count, self._spill_order
+        while self._spill_at < len(order):
+            j = order[self._spill_at]
+            if cnt.get(j, 0) < limit:
+                return j
+            self._spill_at += 1
+        return None
 
     def _pick_cell(self, core: bool = False) -> Cell:
         import bisect

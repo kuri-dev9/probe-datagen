@@ -58,7 +58,9 @@ DEFAULTS = {"enabled": False, "ta_max_km": 3.0, "max_cells_per_site": 3, "site_m
             "layout_file": "",
             # 중심부를 구로 정한다(사용자 12-09 저녁 「16만 콜은 12구 안에서만 움직이게」) — 비면 위 ``outer_users_below``
             # (평시 분당 사용자)로 가른다. 값은 셀 마스터 구 코드(`Cell.adm_sgg_cd` · JIS 시구정촌)
-            "core_gu": []}
+            "core_gu": [],
+            # 넘길 이웃이 다 찼을 때 **덜 찬 셀 전체에서** 찾는다(12-10 · `Generator._capped_cell`) — 끄면 제자리에 남는다(옛 동작)
+            "cap_spill_any": True}
 
 
 @dataclass

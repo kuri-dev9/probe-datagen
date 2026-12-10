@@ -174,7 +174,7 @@ def test_overflow_unmapped_or_no_ta_gets_empty():
 # ── 3단계: Generator._capped_cell ───────────────────────────────────────────
 def _gen(cells, cap, targets, normal=0):
     return SimpleNamespace(cells=cells, cell_index={c.cell_key: i for i, c in enumerate(cells)},
-                           cell_cap=cap, normal_cap=normal, cap_targets=targets, _cap_slot=None, _cap_count=None)
+                           cell_cap=cap, normal_cap=normal, cap_targets=targets, _cap_slot=None, _cap_count=None, crowd_boost=None)
 
 
 def _cap(g, cell, slot=0.0, scenario=False):

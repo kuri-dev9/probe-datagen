@@ -2410,6 +2410,7 @@ class PemdbGen:
             self.gen.cap_targets = (lay.target_index(self.cells) if lay is not None
                                     else CP.overflow_targets(self.cells, float(self.cell_pick["site_m"]),
                                                              int(self.cell_pick["cap_spill_max"])))
+            self.gen.cap_spill_any = bool(self.cell_pick.get("cap_spill_any", True))
         # 중심부/외곽 배치 — TAU 아닌 평소 호는 중심부, 평소 TAU 는 외곽 몫(`Generator.set_layout`)
         if lay is not None:
             self.gen.pre_ct_of = {}
