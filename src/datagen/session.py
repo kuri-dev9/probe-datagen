@@ -90,6 +90,7 @@
 
 from __future__ import annotations
 
+import functools
 import random
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -600,6 +601,7 @@ def _freeze_frac(f: float, a: float, b: float) -> float:
 # --------------------------------------------------------------------------
 
 
+@functools.lru_cache(maxsize=4096)
 def geom_p(mean: float, k_max: int) -> float:
     """``sum_{k=1..k_max} p^k = mean`` 을 푸는 ``p``.
 
@@ -609,6 +611,9 @@ def geom_p(mean: float, k_max: int) -> float:
     조용히 줄어드는 형태라 알아채기 어렵다.
 
     단조증가 함수라 이분법으로 충분하다. 분당 한 번 도는 자리다.
+
+    **같은 인자면 같은 값이라 기억해 둔다**(2026-12-10) — 실제로는 호마다 불린다(`SessionEngine.minute` · 분당 수만 번).
+    인자는 그 분의 평균 × Call Type 가중이라 종류가 몇 개뿐이다. 값은 그대로다(순수 함수)
     """
     if mean <= 0:
         return 0.0

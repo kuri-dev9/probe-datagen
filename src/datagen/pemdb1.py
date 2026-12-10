@@ -2223,6 +2223,8 @@ class PemdbGen:
                  plmn: Plmn | None = None,
                  call_type_floor: float | None = None,
                  uplane_session: dict | None = None,
+                 #: U-Plane 패턴 묶음(`Generator.uplane_pattern` · 12-10). ``None`` 이면 켠다(기본) · ``{"enabled": false}`` 면 옛 경로
+                 uplane_pattern: dict | None = None,
                  baseline: dict | None = None,
                  fault: dict | None = None,
                  mobility: dict | None = None,
@@ -2401,6 +2403,12 @@ class PemdbGen:
             plmn=self.plmn,
             sa_device_share=float((net_mode or {}).get("sa_device_share", 0.3)),
         )
+        # U-Plane 패턴 묶음(12-10 사용자 결정) — 끄면 옛 추첨 경로
+        upc = uplane_pattern if isinstance(uplane_pattern, dict) else {}
+        self.gen.uplane_pattern = bool(upc.get("enabled", True))
+        self.gen.up_pool_size = int(upc.get("pool_size", self.gen.up_pool_size))
+        self.gen.up_pool_refresh = int(upc.get("refresh_per_minute", self.gen.up_pool_refresh))
+        self.gen.up_num_block = int(upc.get("num_block", self.gen.up_num_block))
         # 셀당 호 상한(`cellpick` 3단계) — 평소 호 ``normal_cap`` · 시나리오 호까지 센 절대 상한 ``cell_user_cap``.
         # 넘는 호를 같은 자리 → 같은 TA → 이웃 TA 가까운 셀로 넘긴다(`Generator._capped_cell`)
         lay = self.cell_layout
@@ -4516,6 +4524,8 @@ class PemdbGen:
         self.sessions.fade_minute = minute
         # 3번 — 장애 전에 연 세션도 구간 셀을 처음 만나는 전환에서 멈춘다(`scenarios.ho_fault_cells`)
         self.sessions.ho_fault = _scenarios.ho_fault_cells(active, minute)
+        # 패턴 묶음 일부를 새로 뽑는다(꺼져 있으면 아무 일도 하지 않는다 · `Generator.uplane_pattern_tick`)
+        self.gen.uplane_pattern_tick()
         got = self.sessions.minute(ts, self._calls,
                                    self._mutator(minute, active),
                                    self._plan_mutator(minute, active))

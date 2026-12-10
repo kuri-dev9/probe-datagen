@@ -435,6 +435,113 @@ class CellRing:
         return self._idx[j if j < len(self._idx) else 0]
 
 
+
+class _UpNumStream:
+    """U-Plane 양(量) 값을 옛 추첨과 같은 식으로 numpy 로 한꺼번에 뽑아 두고 레코드마다 한 줄씩 내준다(2026-12-10 · 패턴 묶음).
+
+    옛 본문(`Generator._uplane_rec_draw`)의 양 칸과 같은 규칙이다 —
+    * `Traffic_Total_{방향}_{PacketCount · PayloadPacketCount · RetransPacketCount}` 는 각자 분위수, `PayloadSize` ·
+      `ThroughputTime` 은 **같은 분위수**(처리율 U-15 가 그 둘의 비). 모두 × 시간대 배율 ``tf`` 후 정수, `Delta` 도 같은 값
+    * RTT 는 `_normal_rtt` — 건수 최소 1, 1회 RTT 는 같은 분위수의 시간 ÷ 건수(건수 0 분위수는 다시 뽑음), 상한 `NORMAL_RTT_MAX_US`
+    * `success_only` 면 재전송을 페이로드 패킷의 0.5% 로 누른다
+    * HTTP 크기 셋 × ``tf``
+    값의 분포는 같고 난수 흐름만 다르다(numpy · 씨는 생성기 난수에서 받는다)."""
+
+    def __init__(self, gen: "Generator", series: str):
+        import numpy as np
+        self.np = np
+        self.gen = gen
+        self.series = series
+        self.smp = gen.samplers[series]
+        self.ix = gen.index[series]
+        self.cols: list = []        # [(칸 자리들, 값 목록, tf 곱하나)]
+        self.n = 0
+        self.i = 0
+
+    def _num(self, field: str, u):
+        np = self.np
+        dec = self.smp.p.numeric.get(field)
+        if not dec or len(dec) < 2:
+            return np.zeros(len(u))
+        d = np.asarray(dec, dtype=float)
+        i = np.minimum(9, u.astype(int))
+        frac = u - i
+        a, b = d[i], d[i + 1]
+        out = a + (b - a) * frac
+        if d[9] > 0 and d[10] > d[9]:
+            tail = i == 9
+            out[tail] = d[9] * (d[10] / d[9]) ** (frac[tail] ** self.smp.TAIL_K)
+        return out
+
+    def _refill(self) -> None:
+        np = self.np
+        g = self.gen
+        n = max(1024, int(g.up_num_block))
+        rs = np.random.default_rng(g.rng.getrandbits(64))
+        ix = self.ix
+        cols = []
+
+        def put(fields, arr, scaled):
+            ks = tuple(ix[f] for f in fields if f in ix)
+            if ks:
+                cols.append((ks, arr, scaled))
+        for d in ("Uplink", "Dnlink"):
+            u = rs.random(n) * 10
+            vals = {}
+            for f in ("PacketCount", "PayloadPacketCount", "PayloadSize", "ThroughputTime", "RetransPacketCount"):
+                vals[f] = self._num(f"Traffic_Total_{d}_{f}",
+                                    u if f in ("PayloadSize", "ThroughputTime") else rs.random(n) * 10)
+            for f, arr in vals.items():
+                put((f"Traffic_Total_{d}_{f}", f"Traffic_Delta_{d}_{f}"), arr, True)
+        for way in ("Uplink", "Dnlink"):
+            c_name, t_name = f"{way}RTTCount", f"{way}RTTTime"
+            c_dec = self.smp.p.numeric.get(c_name)
+            if not c_dec or not self.smp.p.numeric.get(t_name) or c_dec[-1] <= 0:
+                cnt = np.floor(self._num(c_name, rs.random(n) * 10))
+                tot = np.floor(self._num(t_name, rs.random(n) * 10))
+            else:
+                cnt = np.maximum(1, np.floor(self._num(c_name, rs.random(n) * 10)))
+                u = rs.random(n) * 10
+                c_u = self._num(c_name, u)
+                bad = c_u <= 0
+                while bad.any():
+                    u[bad] = rs.random(int(bad.sum())) * 10
+                    c_u[bad] = self._num(c_name, u[bad])
+                    bad = c_u <= 0
+                per = np.minimum(NORMAL_RTT_MAX_US, self._num(t_name, u) / c_u)
+                tot = np.floor(cnt * per)
+            put((c_name,), cnt, False)
+            put((t_name,), tot, False)
+        if self.series == "http":
+            for f in Generator._UP_HTTP_Q:
+                put((f,), self._num(f, rs.random(n) * 10), True)
+        self.cols = [(ks, arr.tolist(), sc) for ks, arr, sc in cols]
+        self.n, self.i = n, 0
+        # 재전송 상한(success_only) — 방향마다 (페이로드 패킷 칸, 재전송 칸들)
+        self.caps = []
+        if g.success_only:
+            for d in ("Uplink", "Dnlink"):
+                kp, kr = ix.get(f"Traffic_Total_{d}_PayloadPacketCount"), ix.get(f"Traffic_Total_{d}_RetransPacketCount")
+                if kp is not None and kr is not None:
+                    self.caps.append((kp, kr, ix.get(f"Traffic_Delta_{d}_RetransPacketCount")))
+
+    def fill(self, values: list, tf: float) -> None:
+        if self.i >= self.n:
+            self._refill()
+        i = self.i
+        self.i = i + 1
+        for ks, arr, scaled in self.cols:
+            x = str(int(arr[i] * tf)) if scaled else str(int(arr[i]))
+            for k in ks:
+                values[k] = x
+        for kp, kr, kd in self.caps:
+            cap = max(0, int(int(values[kp]) * 0.005))
+            if int(values[kr]) > cap:
+                values[kr] = str(cap)
+                if kd is not None:
+                    values[kd] = str(cap)
+
+
 class Generator:
     """셀 마스터 + 프로파일 + 시나리오로 1분치 XDR 레코드를 만든다."""
 
@@ -2177,12 +2284,153 @@ class Generator:
         per = min(NORMAL_RTT_MAX_US, smp.numeric(t_name, u=u) / c_u)
         return cnt, int(cnt * per)
 
+    # ── U-Plane 패턴 묶음 (2026-12-10 사용자 결정 · `pemdb1.uplane_pattern`) ─────────────────────────
+    #
+    # 「바뀌는 값 몇 개만 패턴 형태로 · 숫자는 난수 몇 개로 연산해 가감」. 레코드 하나마다 프로파일에서 필드 수십 개를 한 칸씩
+    # 뽑던 것이 U-Plane 생성의 약 73% 였다(프로파일 실측 · `uplane_rec` 51,705회 5.5초 / 7.5초). 둘로 나눈다 —
+    #
+    # * **범주 값**(QCI · 프로토콜 · 도메인 · 상태 코드 · 악수 횟수 · DNS 응답 …)은 같은 추첨(`_uplane_rec_draw` = 옛 본문)으로
+    #   **미리 뽑은 행 묶음**에서 레코드마다 한 행을 복사한다. 묶음은 분마다 일부를 새로 뽑는다(`uplane_pattern_tick`).
+    # * **양(量)**(바이트 · 시간 · 패킷 · 재전송 · RTT · HTTP 크기)은 묶음에서 가져오지 않는다. 꼬리가 길어(p90 → p100 다섯 자리)
+    #   같은 행을 여러 번 쓰면 분 합계가 몇 행에 끌려간다 — 처음 시험에서 처리율 평균 0.93 → 0.75 · 분당 흔들림 2배였다.
+    #   그래서 옛 추첨과 **같은 식**(`profile.Sampler.numeric` 의 백분위 보간 · 꼬리 가중 · 크기와 시간 같은 분위수 ·
+    #   `_normal_rtt`)을 numpy 로 한꺼번에 뽑아 두고(`_UpNumStream`) 레코드마다 **한 번씩만** 쓴다.
+    # 레코드에만 속하는 값 — 시각 · 세션 · 사람 · 셀 · 장비 · APN · HTTP 호스트 — 은 호출부 값으로 갈아 끼운다.
+    # 세션 · 장애 경로(`session.SessionEngine` · 뮤테이터)는 그대로다 — 장애 값은 이 레코드 위에 전처럼 덮인다.
+    #: 켜면 패턴 묶음(`PemdbGen` 이 설정에서 채운다). 끄면 옛 경로
+    uplane_pattern: bool = False
+    #: 범주 묶음 행 수 · 분마다 새로 뽑는 행 수 · 양 값을 한 번에 뽑는 수
+    up_pool_size: int = 8192
+    up_pool_refresh: int = 1024
+    up_num_block: int = 65536
+
+    #: 레코드 시각에서 떨어진 자리(초) — 옛 본문이 ``t`` 로 적는 칸. 묶음 행에 값이 있던 칸만 다시 적는다(조건부 칸: SynAck · Ack)
+    _UP_TIMED = {
+        "transport": (("SynFirstTime", -4.0), ("SynAckFirstTime", -3.94), ("AckTime", -3.90),
+                      ("LastDnsRequestTime", -20.0)),
+        "dns": (("RequestFirstTime", -0.02), ("RequestLastTime", -0.02), ("ResponseTime", 0.0)),
+        "http": (("RequestTime", -0.18), ("ResponseTime", 0.0)),
+    }
+    _UP_HTTP_Q = ("HTTP_Total_Response_PayloadSize", "HTTP_Total_Request_ContentLength",
+                  "HTTP_Total_Response_ContentLength")
+    _UP_T_REF = 1_000_000_000.0
+
+    def _up_pool_row(self, series: str) -> tuple:
+        """범주 묶음 행 하나 — 옛 추첨을 기준 시각으로 한 번 돌려 값과 「시각」 칸 자리를 떼어 둔다(양 칸은 쓸 때 덮인다)"""
+        ix = self.index[series]
+        rec = self._uplane_rec_draw(series, None, 1.0, self.cells[0], self._UP_T_REF,
+                                    tuple("" for _ in USER_FIELDS), None, "", "", None, None)
+        v = rec.values
+        tmpl = self.templates[series]
+        timed = tuple((ix[f], off) for f, off in self._UP_TIMED.get(series, ())
+                      if f in ix and v[ix[f]] != tmpl[ix[f]])
+        return v, timed
+
+    def uplane_pattern_tick(self) -> None:
+        """분마다 묶음 일부를 새로 뽑는다 — 처음이면 묶음 전체를 만든다. 같은 행이 오래 반복되면 평소 값에 무늬가 생긴다"""
+        if not self.uplane_pattern:
+            return
+        pools = self.__dict__.setdefault("_up_pools", {})
+        n = max(1, int(self.up_pool_size))
+        for series in ("transport", "dns", "http"):
+            if series not in self.index or series not in self.samplers:
+                continue
+            pool = pools.get(series)
+            if pool is None or len(pool) != n:
+                pools[series] = [self._up_pool_row(series) for _ in range(n)]
+                continue
+            for _ in range(min(n, max(0, int(self.up_pool_refresh)))):
+                pool[self.rng.randrange(n)] = self._up_pool_row(series)
+
+    def _up_stream(self, series: str) -> "_UpNumStream":
+        st = self.__dict__.setdefault("_up_streams", {})
+        got = st.get(series)
+        if got is None:
+            got = st[series] = _UpNumStream(self, series)
+        return got
+
+    def _up_slots(self, series: str) -> tuple:
+        """계열별 칸 자리 — 레코드마다 이름으로 찾지 않게 한 번만 잡는다. 없는 칸은 None(옛 `Rec.set` 처럼 건너뛴다)"""
+        cache = self.__dict__.setdefault("_up_slot_cache", {})
+        got = cache.get(series)
+        if got is None:
+            ix = self.index[series]
+            g = ix.get
+            got = (
+                tuple(g(f) for f in ("SummaryCreateTime", "SessionCreatedTime")),
+                g("OngoingFlag"), g("SessionID"),
+                tuple(g(f) for f in USER_FIELDS),
+                tuple(g(f) for f in ("SGW_ID", "PGW_ID", "MME_ID", "eNB_ID", "Cell_ID")),
+                g("APN"),
+                tuple(g(f"Traffic_{w}_{d}_FirstTime") for d in ("Uplink", "Dnlink") for w in ("Total", "Delta")),
+                tuple(g(f"Traffic_{w}_{d}_LastTime") for d in ("Uplink", "Dnlink") for w in ("Total", "Delta")),
+                (g("Host"), g("Host_Site"), g("Host_Prefix")),
+            )
+            cache[series] = got
+        return got
+
+    def _uplane_rec_pattern(self, series, tf, cell, t, user, apn, ongoing, sid, domain, core) -> Rec:
+        pools = self.__dict__.get("_up_pools") or {}
+        pool = pools.get(series)
+        if pool is None:
+            self.uplane_pattern_tick()
+            pool = self._up_pools[series]
+        v0, timed = pool[self.rng.randrange(len(pool))]
+        values = v0.copy()
+        (k_ts, k_og, k_sid, k_user, k_core, k_apn, k_first, k_last, k_host) = self._up_slots(series)
+        ts_s = f"{t:.6f}"
+        first = f"{t - 3.0:.6f}"
+        for k in k_ts:
+            if k is not None:
+                values[k] = ts_s
+        if k_og is not None:
+            values[k_og] = ongoing
+        if k_sid is not None:
+            values[k_sid] = sid
+        for k, value in zip(k_user, user):
+            if k is not None:
+                values[k] = value if value.__class__ is str else str(value)
+        mme, sgw, pgw = ((cell.mme_id, cell.sgw_id, cell.pgw_id) if core is None else core)
+        for k, value in zip(k_core, (sgw, pgw, mme, cell.enb_id, cell.cell_id)):
+            if k is not None:
+                values[k] = value if value.__class__ is str else str(value)
+        if apn is not None and k_apn is not None:
+            values[k_apn] = apn if apn.__class__ is str else str(apn)
+        for k in k_first:
+            if k is not None:
+                values[k] = first
+        for k in k_last:
+            if k is not None:
+                values[k] = ts_s
+        for k, off in timed:
+            values[k] = f"{t + off:.6f}"
+        self._up_stream(series).fill(values, tf)
+        if domain is not None:
+            kh, ks, kp = k_host
+            if kh is not None:
+                values[kh] = domain
+            if ks is not None:
+                values[ks] = host_site(domain)
+            if kp is not None:
+                values[kp] = domain.split(".")[0]
+        return Rec(values, self.index[series], series)
+
     def uplane_rec(self, series: str, ts: datetime, tf: float,
                    cell: Cell, t: float, user: tuple[str, ...],
                    apn: str | None, ongoing: str, sid: str,
                    domain: str | None = None,
                    core: tuple[int, int, int] | None = None) -> Rec:
-        """U-Plane 레코드 하나 — **식별자·셀·시각을 호출부가 준다.**
+        """U-Plane 레코드 하나. 패턴 묶음이 켜져 있으면(`uplane_pattern`) 묶음 행에서, 아니면 옛 추첨(`_uplane_rec_draw`)으로"""
+        if self.uplane_pattern and series in ("transport", "dns", "http"):
+            return self._uplane_rec_pattern(series, tf, cell, t, user, apn, ongoing, sid, domain, core)
+        return self._uplane_rec_draw(series, ts, tf, cell, t, user, apn, ongoing, sid, domain, core)
+
+    def _uplane_rec_draw(self, series: str, ts: datetime, tf: float,
+                         cell: Cell, t: float, user: tuple[str, ...],
+                         apn: str | None, ongoing: str, sid: str,
+                         domain: str | None = None,
+                         core: tuple[int, int, int] | None = None) -> Rec:
+        """U-Plane 레코드 하나(옛 추첨 경로) — **식별자·셀·시각을 호출부가 준다.**
 
         구 `_user_traffic` 의 본문이고, 달라진 것은 셀·가입자·시각을 스스로
         고르지 않는다는 점뿐이다. 세션 모델에서 그 셋은 **성공 호에서
