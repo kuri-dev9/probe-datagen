@@ -423,6 +423,9 @@
  #rpfx .tr.st{animation:rpBlink .45s ease-in-out infinite alternate}
  @media (prefers-reduced-motion:reduce){#rpfx *{animation:none!important}}
  #fbar button.rpb{margin-left:6px;border-color:#ffb86b}
+ /* 꺼진 재생 단추 — 켜진 것과 똑같이 보여 눌러도 반응 없는 고장처럼 보였다(12-11 사용자 · 에스터).
+    흐리게 하고, 왜 꺼졌는지는 title 말풍선으로 말한다(rpBind) */
+ #fbar button.rpb:disabled{opacity:.4;border-color:#555;cursor:not-allowed}
  /* 3D 재생(`replay3d.js`, 사용자 2026-11-25) — 지도 틀(`#wrap`)을 덮는 화면. 열 때만 만든다 */
  .r3d{position:absolute;inset:0;z-index:40;background:#0d1117;cursor:default}
  /* 3D 전환(사용자 11-25 「지도에서 다른 창 끄고 바로 3D 로 · 화면의 이어짐」) — 지도 위 창들을 서서히 숨기고 되살린다.
@@ -1325,7 +1328,7 @@ function legendDown(){
   if(on&&IMPACT_N) rows.push(`<s class="simp"></s>${T('영향 지역(추정 진도)')}<b>${T('셀 {c}',{c:IMPACT_N})}</b>`);
   // 지진을 골랐으면 0곳도 적는다 — 아직 못 잡은 것과 "없음"이 구분돼야 한다(불변규칙 17). 셀 수는 그려진 원
   // (좌표·반경이 있는 셀)이다. 정답이 없으면 「?」
-  if(on) rows.push(`<s class="sdown"></s>${T('통화 끊김(셀 정지 의심)')}<b>${T('셀 {c}',{c:SEV_N.gray})}</b>`,
+  if(on) rows.push(`<s class="sdown"></s>${T('콜 끊김(셀 정지 의심)')}<b>${T('셀 {c}',{c:SEV_N.gray})}</b>`,
     ...(PWR_N?[`<svg class="spwr" viewBox="0 0 24 24"><use href="#pwrIco"/></svg>${T('전원 차단 = 꺼진 셀')}<b>${T('셀 {c}',{c:PWR_N})}</b>`]:[]),
     `<s class="ssevr"></s>${T('심하게 나빠짐')}<b>${T('셀 {c}',{c:SEV_N.red})}</b>`,
     `<s class="ssevy"></s>${T('나빠짐')}<b>${T('셀 {c}',{c:SEV_N.yellow})}</b>`,
@@ -1880,16 +1883,16 @@ function partPlain(list){
   const codes=[...new Set(list.flatMap(m=>codesOf(m.trigger_kpi)))]
     .sort((a,b)=>(KPI_ORDER[a]??2)-(KPI_ORDER[b]??2));
   const sil=new Set(list.flatMap(m=>m.silent||[])).size;
-  const names=codes.map(k=>k==='C-01' ? (sil?T('통화 끊김(셀 정지 의심)'):T('통화 시도 변화')) : kpiName(k));
+  const names=codes.map(k=>k==='C-01' ? (sil?T('콜 끊김(셀 정지 의심)'):T('콜 시도 변화')) : kpiName(k));
   return {codes, sil, names};
 }
 //: 「무엇이 감지됐나」 한 문장 — 셀 수 ``cells`` 와 무호 셀 수만 쓴다(받지 않은 기준 배수 등은 쓰지 않는다)
 function whatPlain(p, cells){
   const s=[], surge=p.codes.includes('C-24'), cut=p.codes.includes('C-01');
-  if(surge) s.push(T('셀 {c}개에서 통화가 평소보다 몰림',{c:cells.toLocaleString()}));
-  if(cut&&p.sil) s.push(surge?T('그중 셀 {n}개는 통화가 끊김(셀 정지 의심)',{n:p.sil.toLocaleString()})
-                             :T('셀 {n}개에서 통화가 끊김(셀 정지 의심)',{n:p.sil.toLocaleString()}));
-  else if(cut) s.push(T('셀 {c}개에서 통화 시도가 평소와 달라짐',{c:cells.toLocaleString()}));
+  if(surge) s.push(T('셀 {c}개에서 콜이 평소보다 몰림',{c:cells.toLocaleString()}));
+  if(cut&&p.sil) s.push(surge?T('그중 셀 {n}개는 콜이 끊김(셀 정지 의심)',{n:p.sil.toLocaleString()})
+                             :T('셀 {n}개에서 콜이 끊김(셀 정지 의심)',{n:p.sil.toLocaleString()}));
+  else if(cut) s.push(T('셀 {c}개에서 콜 시도가 평소와 달라짐',{c:cells.toLocaleString()}));
   const rest=p.codes.filter(k=>k!=='C-24'&&k!=='C-01').map(kpiName);
   if(rest.length) s.push(cells?T('셀 {c}개에서 {k} 이상',{c:cells.toLocaleString(),k:rest.join(', ')}):T('{k} 이상',{k:rest.join(', ')}));
   return s.join(', ');
@@ -1921,7 +1924,7 @@ function formPlain(h, g){
   const codes=[...new Set((g?list:[h]).flatMap(m=>codesOf(m.trigger_kpi)))]
     .sort((a,b)=>(KPI_ORDER[a]??2)-(KPI_ORDER[b]??2));
   const sil=sm?new Set(sm.flatMap(m=>m.silent||[])):new Set((g?list:[]).flatMap(m=>m.silent||[]));
-  const nm=k=>k==='C-01'?(sil.size?T('통화 끊김(셀 정지 의심)'):T('통화 시도 변화')):kpiName(k);
+  const nm=k=>k==='C-01'?(sil.size?T('콜 끊김(셀 정지 의심)'):T('콜 시도 변화')):kpiName(k);
   const titles=(g?list:[h]).map(m=>m.title||''), n=formCount(h, g);
   let what, enb=null;
   if(F==='CELL'){
@@ -2469,7 +2472,12 @@ async function rpBind(h){
   const id=h.incident_id, {fid, miss}=rpMatch(h, await rpFaultList());
   // 통합장애 항목은 incident_id 뒤에 「#구성 목록」이 붙는다 — FOCUS 는 앞쪽 대표 ID 만 갖는다
   const b=document.getElementById('rpbtn'); if(!b||FOCUS!==String(id).split('#')[0]) return;
-  if(fid==null){ b.disabled=true; b.title=T('이 장애에 이어지는 주입 기록이 없습니다'); return; }
+  if(fid==null){
+    // 3D 단추도 같은 이유로 꺼져 있다 — 둘 다 말풍선을 단다(12-11 사용자 「재생이 왜 없어?」)
+    const why=T('주입 기록과 이어지지 않은 장애라 재생이 없습니다');
+    b.disabled=true; b.title=why;
+    const b3=document.getElementById('rp3dbtn'); if(b3){ b3.disabled=true; b3.title=why; b3.onclick=null; }
+    return; }
   b.disabled=false;
   const on=RP&&RP.fid===fid;
   // 원인 판정이 주입 종류와 다르면 ⚠ 를 달고 툴팁에 둘을 적는다 — 잇기는 하되 같은 종류라고 말하지 않는다
@@ -2687,7 +2695,7 @@ function rpFrame(i){
   for(const c of Object.values(fr.cells||{})) if(n[c.state]!=null) n[c.state]++;
   document.getElementById('rpcnt').innerHTML=`<s style="background:#ff4d5e"></s>${esc(T('심하게'))} <b>${n.severe}</b>`
     + `<s style="background:#f2c230"></s>${esc(T('나빠짐'))} <b>${n.degraded}</b>`
-    + (n.silent?`<s style="background:#9aa3ad"></s>${esc(T('통화 끊김'))} <b>${n.silent}</b>`:'')
+    + (n.silent?`<s style="background:#9aa3ad"></s>${esc(T('콜 끊김'))} <b>${n.silent}</b>`:'')
     + (fr.others?` · <span class=dim>${esc(T('장애 셀 밖 이상징후 {n}',{n:fr.others}))}</span>`:'');
   // 다른 장애 때 켜진 셀 — 지도에서는 속 빈 고리로 그린다(rpDraw)
   const oth=Object.keys(fr.cells||{}).filter(k=>st.other[k]);
