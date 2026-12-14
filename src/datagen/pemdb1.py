@@ -4704,7 +4704,7 @@ class PemdbGen:
         self.sessions.down = down if any(down.values()) else None
         # 장애 대상 셀의 세션은 **대상 앱을 더 자주 고른다** — 장애가 없는
         # 분에는 빈 목록으로 되돌린다
-        book = self.gen.app_book_at(minute)       # 시간대로 조금 움직인 사전(12-14 · 꺼져 있으면 원본)
+        book = self.gen.app_book_at(ts)           # 시간대로 조금 움직인 사전(12-14 · 꺼져 있으면 원본)
         self.gen.app_boosts = [
             (set(sc.active_cells_cache) if sc.target.cell_keys else None,
              book.boosted(lambda a, sc=sc, i=sc.intensity(minute):
