@@ -336,6 +336,12 @@ pemdb1:
     s1ap: 0.003                 # 무선 — Initial Context Setup 실패(ctxsetup_failure)
     emm: 0.003                  # 가입자 — Attach · TAU 거절(emm_reject_attach · emm_reject_tau)
     s11: 0.003                  # 코어 — 세션 생성 거절 · 재전송 타임아웃(s11_reject* · s11_retry_timeout*)
+  # 평소 값 흩뜨리기(2026-12-14 사용자 검토표 ④ · `src/datagen/realism.py` 머리말) — U-Plane 배경 실패(DNS 실패 · 재시도 ·
+  # HTTP 5xx · 내려받기 재전송, 평균 0.2% · 셀 · 시간대로 흩어짐 · 복제 뒤 최종 기록마다) · HTTP 응답시간 분포(서버 오류면 더 길게) ·
+  # 처리율 · aRTT 셀 편차 ±15% · 시간대 부하 · 5G(NR) 호 처리율 1.8배 · aRTT 0.7배(NR 을 잃은 호는 LTE 값) · 앱 비중 시간대.
+  # 값은 작게 정한 초기값이다(탐지 기준보다 한 자리 아래) — 사전으로 주면 덮는다(키는 `realism.DEFAULTS`). false 면 지금과 같다 ·
+  # 바꾸면 gen 재시작
+  realism_1214: true
   # 희소 Call Type 의 **최소 비율**. 실측 그대로 뽑으면 분당 20,000호에서도
   # Attach MT(0.0024%)가 0.5건/분, Detach MO 가 2.8건/분이라 **최소 표본 20**
   # (불변규칙 5)을 어떤 창에서도 못 채운다 — 그 절차가 화면·탐지·RCA 에

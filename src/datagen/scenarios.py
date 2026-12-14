@@ -2215,6 +2215,13 @@ def _external_server(rec, sc, intensity, rng, cell) -> bool:
         return False
     rec.set("StatusCode", rng.choices([500, 502, 503],
                                       weights=[3, 2, 3], k=1)[0])
+    # 서버가 앓으면 답도 늦다(12-14 검토표 ④ · `realism.server_error_latency`) — 요청 → 응답을 평소 값의 몇 배로. 「바로 오류로
+    # 답한다」(위 504 이야기)와 어긋나지 않게 초 단위로 몇 배일 뿐 시간 초과 수준은 아니다. 꺼져 있으면 옛 동작(응답시간 그대로)
+    from . import realism
+    if realism.active():
+        req, resp = rec.num("RequestTime"), rec.num("ResponseTime")
+        if req > 0 and resp > req:
+            rec.set("RequestTime", f"{resp - realism.server_error_latency(rng, resp - req):.6f}")
     return True
 
 

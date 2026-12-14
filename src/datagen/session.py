@@ -1102,6 +1102,13 @@ class SessionEngine:
         # (아래 `cap_us`)과 장애 훅보다 **앞**이다
         traffic = app_traffic(traffic, app.group if app is not None else None,
                               span, self.shape.app_traffic, rng)
+        # 셀마다 · 시간대마다 · 망 모드(5G NR)마다 처리율 · aRTT 가 다르게(12-14 검토표 ④ · `realism.shape_plan`). 바이트 · 건수는
+        # 그대로 두고 처리 시간 · RTT 합만 고친다. 아래 처리 시간 상한과 장애 훅보다 **앞**이다 — 장애는 이 바탕 위에서 일어난다.
+        # 5G 장애가 NR 을 풀면 그 호의 망 모드가 LTE 라 NR 배율이 붙지 않는다. 꺼져 있으면 그대로
+        from . import realism
+        if realism.active():
+            traffic, plain = realism.shape_plan(traffic, plain, TRAFFIC_PAIRS, CUM_PLAIN, call.cell.cell_key,
+                                                gen.curve_time(ts).hour, call.net_mode)
 
         # **처리시간은 세션 길이를 넘을 수 없다**(2026-10-28). 총량을 실측 분포
         # (몇 시간짜리 세션이 섞여 있다)에서 뽑아 몇 분짜리 세션에 쪼개 넣으면

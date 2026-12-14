@@ -1415,7 +1415,24 @@ class Generator:
         for keys, book in self.app_boosts:
             if keys is None or cell.cell_key in keys:
                 return book
-        return self.app_book
+        # 시간대로 조금 움직인 사전(12-14 검토표 ④ · `app_book_at`) — 없으면 원본
+        return self.__dict__.get("_app_book_now") or self.app_book
+
+    def app_book_at(self, minute) -> AppBook:
+        """이 분의 앱 사전 — 시간대마다 그룹 비중을 조금 움직인 사본(12-14 검토표 ④ · `realism.app_hour_factor` · 밤 동영상 ·
+        낮 결제 …). 시간마다 한 번 만든다. 장애가 대상 앱을 더 자주 고르는 사전(`app_boosts`)도 이것을 바탕으로 한다.
+        꺼져 있거나 사전이 비면 원본 그대로"""
+        from . import realism
+        book = self.app_book
+        if not realism.active() or not book:
+            self.__dict__["_app_book_now"] = None
+            return book
+        h = self.curve_time(minute).hour
+        key = (id(book), h)
+        if self.__dict__.get("_app_book_key") != key:
+            self.__dict__["_app_book_key"] = key
+            self.__dict__["_app_book_now"] = book.boosted(lambda a, h=h: realism.app_hour_factor(a.group, h))
+        return self.__dict__["_app_book_now"]
 
     def set_weight_boost(self, boost: dict[str, float] | None) -> None:
         """셀 키 → 가중 배율. **분마다 부른다** — 장애 창이 끝나면 `None`.
@@ -2487,8 +2504,18 @@ class Generator:
                    core: tuple[int, int, int] | None = None) -> Rec:
         """U-Plane 레코드 하나. 패턴 묶음이 켜져 있으면(`uplane_pattern`) 묶음 행에서, 아니면 옛 추첨(`_uplane_rec_draw`)으로"""
         if self.uplane_pattern and series in ("transport", "dns", "http"):
-            return self._uplane_rec_pattern(series, tf, cell, t, user, apn, ongoing, sid, domain, core)
-        return self._uplane_rec_draw(series, ts, tf, cell, t, user, apn, ongoing, sid, domain, core)
+            rec = self._uplane_rec_pattern(series, tf, cell, t, user, apn, ongoing, sid, domain, core)
+        else:
+            rec = self._uplane_rec_draw(series, ts, tf, cell, t, user, apn, ongoing, sid, domain, core)
+        if series == "http" and ts is not None:
+            # HTTP 요청 → 응답을 분포에서(12-14 검토표 ④ · `realism.http_latency`) — 전에는 응답 −0.18초 고정이었다. 장애 훅(경로 지연 ·
+            # 서버 오류)은 이 뒤에 덮는다. 꺼져 있으면 옛 고정값 그대로
+            from . import realism
+            if realism.active():
+                resp = rec.num("ResponseTime")
+                if resp > 0:
+                    rec.set("RequestTime", f"{resp - realism.http_latency(self.rng, cell.cell_key, self.curve_time(ts).hour):.6f}")
+        return rec
 
     def _uplane_rec_draw(self, series: str, ts: datetime, tf: float,
                          cell: Cell, t: float, user: tuple[str, ...],

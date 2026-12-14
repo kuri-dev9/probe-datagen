@@ -1219,6 +1219,9 @@ def _apply_scenario_switches(pem: dict) -> None:
     # 평소 배경 실패 — 쓰기 직전 최종 기록마다 세 종류 각 몇 %(`bgfail` · 12-10 사용자). 없거나 모두 0 이면 지금과 같다
     from . import bgfail
     bgfail.configure(pem.get("background_fail"))
+    # 평소 값 흩뜨리기(12-14 검토표 ④ · `realism`) — U-Plane 배경 실패 · HTTP 응답시간 · 처리율 · aRTT 편차 · NR · 앱 시간대. 끄면 지금과 같다
+    from . import realism
+    realism.configure(pem.get("realism_1214", True))
 
 
 #: 화면에서 고를 수 있는 배수 상한 — 서버 분당 4만 호 × 25 ≈ 100만(사용자 목표 · 12-08). 생성기 자체 한도는 IMSI 8자리다

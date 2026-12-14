@@ -2418,6 +2418,9 @@ class PemdbGen:
         # U-Plane 패턴 묶음(12-10 사용자 결정) — 끄면 옛 추첨 경로
         upc = uplane_pattern if isinstance(uplane_pattern, dict) else {}
         self.gen.uplane_pattern = bool(upc.get("enabled", True))
+        # 평소 값 흩뜨리기(`realism` · 12-14)가 보는 시간대 — 쓰는 쪽은 생성기를 모르므로 시계를 넘겨 둔다
+        from . import realism as _realism
+        _realism.CLOCK["fn"] = self.gen.curve_time
         self.gen.up_pool_size = int(upc.get("pool_size", self.gen.up_pool_size))
         self.gen.up_pool_refresh = int(upc.get("refresh_per_minute", self.gen.up_pool_refresh))
         self.gen.up_num_block = int(upc.get("num_block", self.gen.up_num_block))
@@ -4701,7 +4704,7 @@ class PemdbGen:
         self.sessions.down = down if any(down.values()) else None
         # 장애 대상 셀의 세션은 **대상 앱을 더 자주 고른다** — 장애가 없는
         # 분에는 빈 목록으로 되돌린다
-        book = self.gen.app_book
+        book = self.gen.app_book_at(minute)       # 시간대로 조금 움직인 사전(12-14 · 꺼져 있으면 원본)
         self.gen.app_boosts = [
             (set(sc.active_cells_cache) if sc.target.cell_keys else None,
              book.boosted(lambda a, sc=sc, i=sc.intensity(minute):
@@ -5697,9 +5700,15 @@ class PemdbWriter:
             # 해상도가 달라지면 경계에서 어긋난다.
             pl.lit(ts).cast(pl.Datetime("us")).alias(UPLANE_SLOT)
         ).select(spec.columns)
+        # 평소 배경 실패(12-14 검토표 ④ · `realism`) — **복제가 끝난 최종 조각마다** 기록 한 건씩 따로 정한다(C-Plane `bgfail` 과
+        # 같은 이유 · 씨앗에서 정하면 쌍둥이가 같이 실패해 한 셀에 뭉친다). 꺼져 있으면 지금과 같다
+        from . import realism
         if self.replicator is not None and self.replicator.k > 1:
-            return raw_parquet.write_minute_parts(self.uplane_root, series, ts, self.replicator.iter_uplane(series, frame))
-        return raw_parquet.write_minute(self.uplane_root, series, ts, frame)
+            parts = self.replicator.iter_uplane(series, frame)
+            if realism.active():
+                parts = (realism.apply_uplane(series, f, ts) for f in parts)
+            return raw_parquet.write_minute_parts(self.uplane_root, series, ts, parts)
+        return raw_parquet.write_minute(self.uplane_root, series, ts, realism.apply_uplane(series, frame, ts))
 
     def write_uplane_all(self, ts: datetime, batches: dict[str, list[list[str]]],
                          specs: dict[str, UplaneSpec]) -> dict[str, int]:
