@@ -931,7 +931,7 @@ export async function open(opt) {
     : /^ran_radio/.test(kind) ? 'radio'
     : /^(ran_congestion|event_crowd|capacity_shift)/.test(kind) ? 'crowd'
     : /^signaling_storm/.test(kind) ? 'storm' : 'nx';
-  const mName = { quake: '지진', drop: '통화 끊김', data: '데이터 안 됨', radio: '전파 약함', crowd: '혼잡', storm: '단말 동시 재접속', nx: '장애' }[mType] || '';
+  const mName = { quake: '지진', drop: '콜 끊김', data: '데이터 안 됨', radio: '전파 약함', crowd: '혼잡', storm: '단말 동시 재접속', nx: '장애' }[mType] || '';
   const MS3 = MARK_K * R, mSize = Math.min(MARK_M[1], Math.max(MARK_M[0], MS3));
   const mkShape = pts => { const sh = new THREE.Shape(); pts.forEach(([x, y], i) => i ? sh.lineTo(x, y) : sh.moveTo(x, y)); sh.closePath(); return sh; };
   const ex = (shapes, depth) => keep(new THREE.ExtrudeGeometry(shapes, { depth, bevelEnabled: false, curveSegments: 12 }));
