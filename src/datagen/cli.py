@@ -1216,6 +1216,8 @@ def _apply_scenario_switches(pem: dict) -> None:
     from . import scenarios as S
     # 절단을 끊긴 셀 기준으로(8·9번 · eNB 정지). 옛 키 `drop_surge_last_cell`(8번만 있던 이름)도 읽는다 — 새 키가 이긴다
     S.DROP_LAST_CELL["on"] = bool(pem.get("drop_last_cell", pem.get("drop_surge_last_cell", True)))
+    # 3번 야마노테선 정체를 구간 전환마다 정한다(12-15 · `scenarios.HO_STALL_PER_HANDOVER`). 끄면 세션당 한 번(옛 동작)
+    S.HO_STALL_PER_HANDOVER["on"] = bool(pem.get("ho_stall_per_handover", True))
     # 평소 배경 실패 — 쓰기 직전 최종 기록마다 세 종류 각 몇 %(`bgfail` · 12-10 사용자). 없거나 모두 0 이면 지금과 같다
     from . import bgfail
     bgfail.configure(pem.get("background_fail"))

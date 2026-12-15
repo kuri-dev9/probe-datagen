@@ -343,8 +343,10 @@ def pre_fault_cells(gen):
     return frozenset(cells[::2])
 
 
-def test_session_opened_before_the_fault_stalls_where_it_first_meets_the_target(gen, pre_fault_cells):
-    """장애 전에 연 세션(열 때 요청이 없던 세션)도 장애 중 구간 셀이 낀 전환에서 같은 몫으로 멈춘다."""
+def test_session_opened_before_the_fault_stalls_where_it_first_meets_the_target(gen, pre_fault_cells, monkeypatch):
+    """장애 전에 연 세션(열 때 요청이 없던 세션)도 장애 중 구간 셀이 낀 전환에서 같은 몫으로 멈춘다.
+    세션당 한 번은 옛 동작이다 — 12-15 부터 전환마다 정한다(`test_ho_stall_per_handover_1215`)"""
+    monkeypatch.setitem(S.HO_STALL_PER_HANDOVER, "on", False)
     T = pre_fault_cells
     b_touch, _b_other, _ = _stall_stats(gen, _ho_fault_run(gen, None), T)
     touch, other, per_session = _stall_stats(gen, _ho_fault_run(gen, (T, 0.9)), T)
@@ -367,8 +369,10 @@ def _opened_without_stall(cell, plan):
     return True
 
 
-def test_session_opened_during_the_fault_is_not_rolled_again(gen, pre_fault_cells):
-    """열 때 이미 정한 세션(`ho_decided`)은 전환마다 다시 굴리지 않는다 — 열 때 몫에서 빠졌으면 끝까지 안 멈춘다."""
+def test_session_opened_during_the_fault_is_not_rolled_again(gen, pre_fault_cells, monkeypatch):
+    """열 때 이미 정한 세션(`ho_decided`)은 전환마다 다시 굴리지 않는다 — 열 때 몫에서 빠졌으면 끝까지 안 멈춘다.
+    옛 동작이다(스위치 끔) — 켜면 첫 구간 전환 뒤부터 다시 정한다(`test_ho_stall_per_handover_1215`)"""
+    monkeypatch.setitem(S.HO_STALL_PER_HANDOVER, "on", False)
     T = pre_fault_cells
     touch, other, _ = _stall_stats(gen, _ho_fault_run(gen, (T, 0.9), mutate=_opened_without_stall), T)
     assert touch[0] > 100

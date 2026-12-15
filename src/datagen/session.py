@@ -98,7 +98,7 @@ from datetime import datetime
 from .cells import Cell
 from .handover import HO_INTRA, HO_S1, HO_S1_MME, Topology, kind_of
 from .generator import USER_FIELDS, diurnal_factor
-from .scenarios import FADE_CELL_BOUND, Plan, Rec
+from .scenarios import FADE_CELL_BOUND, HO_STALL_PER_HANDOVER, Plan, Rec
 
 # --------------------------------------------------------------------------
 # ONGOINGFLAG — 규격 값. graphio `schema/codes.ONGOING_FLAG` 와 같아야 한다
@@ -540,6 +540,10 @@ class Session:
     #: **구간 시작 전의 배분은 선형과 같다** — 그래서 핸드오버 시점에야
     #: 정해도 이미 낸 레코드와 어긋나지 않는다(`_freeze_frac`).
     freeze: tuple[float, float] | None = None
+    #: **앞서 끝난 정체 구간들**(2026-12-15 · `scenarios.HO_STALL_PER_HANDOVER`) — 3번 정체를 전환마다 정하면 한 세션이 구간
+    #: 전환마다 다시 멈출 수 있다. 새 정체는 앞 정체(`freeze`)가 **끝난 뒤** 전환에서만 걸고, 그때 앞 구간을 여기로 옮긴다.
+    #: 누적 비율은 구간들을 차례로 겹쳐 셈한다(`_freeze_frac_all`) — 이미 낸 줄과 어긋나지 않고 `Σ Delta == Total` 이 유지된다
+    freeze_done: tuple = ()
     #: 이 세션의 앱 (`apps.App`). `None` 이면 사전이 비어 옛 동작이다.
     #: HTTP 레코드도 같은 앱 필드를 싣는다 — 한 세션은 한 앱이다.
     app: object = None
@@ -558,6 +562,9 @@ class Session:
     #: 3번 정체를 이미 정했나(열 때 장애가 있었거나 · 장애 중 구간 셀을 한 번 만났다). 한 세션에 한 번만 정한다 —
     #: 열 때 정한 몫(`HO_STALL_SHARE`)을 전환마다 다시 굴리면 같은 세션이 몫보다 자주 멈춘다
     ho_decided: bool = False
+    #: 장애 중 구간 셀이 낀 전환을 **이미 한 번 지났나**(2026-12-15 · `scenarios.HO_STALL_PER_HANDOVER`). 첫 구간 전환은
+    #: 열 때 정한 몫을 쓰고, 그다음 구간 전환부터 전환마다 다시 정한다 — 첫 전환에서 두 번 굴리지 않으려는 표시다
+    ho_seen: bool = False
     #: **노드 다운으로 끊기는 시각**(epoch · 2026-11-04). `-1` 은 끊기지 않는다. 세운 분의
     #: 레코드가 그 세션의 마지막이다 — `End` 를 그 시각에 내고 남은 양은 흐르지 않는다
     #: (`SessionEngine.cut` · `pemdb1._node_down_cuts`)
@@ -594,6 +601,18 @@ def _freeze_frac(f: float, a: float, b: float) -> float:
     if f <= b:
         return a
     return a + (f - b) * (1.0 - a) / (1.0 - b)
+
+
+def _freeze_frac_all(f: float, fz: tuple[float, float], done: tuple = ()) -> float:
+    """정체 구간이 여럿일 때의 `_freeze_frac` (2026-12-15) — 가장 늦은 구간(`fz`)부터 앞 구간 순으로 겹친다.
+
+    앞 구간은 모두 `fz` 시작 전에 끝났다(`_emit` 이 그럴 때만 새 구간을 건다). 그래서 `f ≤ fz[0]` 이면 앞 구간들만
+    걸린 옛 값 그대로이고(이미 낸 줄과 같다), 각 구간 안은 평평하다. 단조 · 연속이고 `f=1` 이면 1 이다.
+    `done` 이 비면 `_freeze_frac` 와 같다."""
+    x = _freeze_frac(f, *fz)
+    for a, b in reversed(done):
+        x = _freeze_frac(x, a, b)
+    return x
 
 
 # --------------------------------------------------------------------------
@@ -1526,16 +1545,28 @@ class SessionEngine:
             # 새 SGW 레코드의 첫 down 시각(`base_t_dn`)으로 남는다. UDP 는 창이 없다
             stall_end = None
             hf = self.ho_fault
-            if hf is not None and not s.ho_decided and (before.cell_key in hf[0] or after.cell_key in hf[0]):
-                # **장애 전에 연 세션** — 장애 중 구간 셀을 처음 만나는 전환에서 열 때와 같은 몫으로 정한다
+            hf_in = hf is not None and (before.cell_key in hf[0] or after.cell_key in hf[0])
+            # **장애 전에 연 세션** — 장애 중 구간 셀을 처음 만나는 전환에서 열 때와 같은 몫으로 정한다.
+            # **전환마다**(`HO_STALL_PER_HANDOVER` · 12-15) — 첫 구간 전환 뒤의 구간 전환도 같은 몫으로 다시 정한다
+            if hf_in and (not s.ho_decided or (HO_STALL_PER_HANDOVER["on"] and s.ho_seen)):
                 s.ho_decided = True
                 if s.ho_stall_s <= 0 and s.outcome != OUT_STALL and rng.random() < hf[1]:
                     s.ho_stall_s = rng.uniform(3.0, 8.0)
                     s.ho_stall_cells = hf[0]
+            if hf_in:
+                s.ho_seen = True
             in_c = s.ho_stall_cells is None or after.cell_key in s.ho_stall_cells
-            if (s.ho_stall_s > 0 and s.freeze is None and now < 1.0
+            # 앞 정체가 **이 전환 전에 끝났으면** 다시 멈출 수 있다(`HO_STALL_PER_HANDOVER` · 12-15) — 끄면 세션당 한 번
+            refreeze = (HO_STALL_PER_HANDOVER["on"] and s.freeze is not None and s.freeze[1] <= mid
+                        and s.outcome != OUT_STALL and not s.dn_stall)
+            # **마지막 분도 정체가 그 분 안에서 끝나면 건다**(같은 스위치) — 밀린 양을 받을 뒤 구간(`b < 1`)이 남는다. 옛 동작은
+            # 마지막 분을 통째로 뺐고, 세션 평균이 3분이라 구간 전환의 약 절반이 몫과 무관하게 멀쩡했다(합성 시험 몫 1.0 에서 50%)
+            left = max(1e-6, t - t_ho)
+            last_ok = now < 1.0 or (HO_STALL_PER_HANDOVER["on"] and 0 < s.ho_stall_s < left)
+            if (s.ho_stall_s > 0 and (s.freeze is None or refreeze) and last_ok
                     and (in_c or before.cell_key in s.ho_stall_cells)):
-                left = max(1e-6, t - t_ho)
+                if s.freeze is not None:
+                    s.freeze_done = (*s.freeze_done, s.freeze)
                 s.freeze = (mid, mid + (now - mid) * min(1.0, s.ho_stall_s / left))
                 stall_end = t_ho + min(s.ho_stall_s, left)
                 s.ho_stall_s = 0.0
@@ -1629,7 +1660,7 @@ class SessionEngine:
         if s.outcome == OUT_STALL or s.dn_stall:
             return True                     # 세션 전체가 막혔다
         fz = s.freeze
-        return fz is not None and fz[0] < b and fz[1] > a
+        return fz is not None and any(z[0] < b and z[1] > a for z in (*s.freeze_done, fz))
 
     def _old_end_over(self, s: Session, mid: float) -> dict[int, str]:
         """SGW 가 바뀌어 닫히는 옛 레코드 `End` 에만 덮는 값.
@@ -1701,7 +1732,7 @@ class SessionEngine:
             # `int(v*f) - int(v*b)` 는 최대 1 씩 어긋나고, 그 오차가 레코드
             # 수만큼 쌓여 `Σ Delta == Total` 이 깨진다(실측 0.96%).
             if fz is not None and n in STALL_FROZEN:
-                fp, fn_, fb = (_freeze_frac(x, *fz)
+                fp, fn_, fb = (_freeze_frac_all(x, fz, s.freeze_done)
                                for x in (f_prev, f_now, b))
             else:
                 fp, fn_, fb = f_prev, f_now, b
@@ -1753,7 +1784,7 @@ class SessionEngine:
         for n, (i_tot, i_del), v, nv in zip(TRAFFIC_PAIRS, self._i_traffic, s.traffic,
                                             s.norm_traffic):
             if fz is not None and n in STALL_FROZEN:
-                fp, fn_, fb = (_freeze_frac(x, *fz) for x in (f_prev, f_now, b))
+                fp, fn_, fb = (_freeze_frac_all(x, fz, s.freeze_done) for x in (f_prev, f_now, b))
                 cum, c_b, c_p = int(v * fn_), int(v * fb), int(v * fp)
             else:
                 d = v - nv
