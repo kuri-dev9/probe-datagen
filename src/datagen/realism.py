@@ -234,3 +234,35 @@ def apply_uplane(series: str, frame: pl.DataFrame, ts: datetime, hour: int | Non
               .then((pl.col("DLT_RETRANS_PKT_DN").fill_null(0) + pl.Series(add)).cast(frame.schema["DLT_RETRANS_PKT_DN"]))
               .otherwise(pl.col("DLT_RETRANS_PKT_DN")).alias("DLT_RETRANS_PKT_DN"))
     return frame
+
+
+# ── 평소 HTTP 무응답 — 최종 기록 한 건마다(2026-12-18 · `session.NORESP_PER_RECORD`) ─────────────────────────
+
+#: 몫 — `uplane_session.app_abort` 와 같은 값을 `cli._apply_scenario_switches` 가 넣는다. 옛 동작(세션째 무응답)과
+#: 전체 무응답 몫이 같게 하려는 것이다 — 새 기준값이 아니다
+NORESP: dict = {"p": 0.01}
+
+
+def apply_http_noresp(frame: pl.DataFrame, ts: datetime) -> pl.DataFrame:
+    """최종 HTTP 기록 한 조각에 평소 무응답을 건마다 따로 얹는다. 스위치가 꺼져 있거나 칸이 없으면 그대로.
+
+    응답이 있던 정상 기록(`STATUS_CODE` 1~499 · `RESPONSE_TIME` > 0)만 고른다 — 장애 주입 · 5xx 가 만든 기록은
+    건드리지 않는다. 무응답 표기는 옛 세션 경로(`SessionEngine` 의 `OUT_ABORT`)와 같다: 응답시각 0 · 상태 0.
+    `realism_1214` 와 무관하게 돈다(그 스위치를 꺼도 무응답 몫은 남아야 옛 동작과 총량이 같다).
+    """
+    from .session import NORESP_PER_RECORD
+    p = float(NORESP.get("p") or 0.0)
+    if (not NORESP_PER_RECORD["on"] or p <= 0 or frame.height == 0
+            or not {"STATUS_CODE", "RESPONSE_TIME"} <= set(frame.columns)):
+        return frame
+    import numpy as np
+    n = frame.height
+    first = str(frame["IMSI"][0]) if "IMSI" in frame.columns else ""
+    rs = np.random.default_rng(zlib.crc32(f"noresp|{ts:%Y%m%d%H%M}|{n}|{first}".encode()))
+    sc = frame["STATUS_CODE"].fill_null(0).to_numpy()
+    rt = frame["RESPONSE_TIME"].fill_null(0).to_numpy()
+    hit = pl.Series((sc > 0) & (sc < 500) & (rt > 0) & (rs.random(n) < p))
+    return frame.with_columns([
+        pl.when(hit).then(_lit(frame, "RESPONSE_TIME", 0.0)).otherwise(pl.col("RESPONSE_TIME")).alias("RESPONSE_TIME"),
+        pl.when(hit).then(_lit(frame, "STATUS_CODE", 0)).otherwise(pl.col("STATUS_CODE")).alias("STATUS_CODE"),
+    ])

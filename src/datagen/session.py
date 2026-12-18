@@ -160,6 +160,16 @@ OUT_RST = "rst"             #: 즉시 끊김 — End 에 RST, 수명 단축
 OUT_STALL = "stall"         #: 한쪽만 지속 — 재전송 급증, ACK 없음, 타임아웃 End
 OUT_ABORT = "abort"         #: U 에 의한 종료 — C-Plane 정상인데 HTTP 응답 없음
 
+#: 평소 HTTP 무응답을 **세션 단위가 아니라 최종 기록 한 건마다** 정한다(2026-12-18 사용자 · 스위치
+#: `pemdb1.http_noresp_per_record` · 기본 켬). 켜면 `classify` 가 `OUT_ABORT` 를 내지 않고, 같은 몫
+#: (`app_abort`)을 복제가 끝난 HTTP 기록에 `realism.apply_http_noresp` 가 건마다 따로 얹는다.
+#:
+#: 왜: 세션 하나가 통째로 무응답이면 그 세션의 요청이 평균 3.2건 연달아 무응답이 되고, 복제(K)가 그 세션을
+#: 같은 앱으로 K 벌 늘린다. 행을 독립으로 보는 이항 검정(graphio `detector._significant`)이 새벽 소트래픽
+#: 앱에서 가짜 장애를 잡았다(본사 12-16~18 주입 밖 A-01 오탐 16/30). 장애 주입이 만드는 무응답(뮤테이터)은
+#: 그대로다 — 서버 장애면 세션 안에서 연달아 나는 것이 실제와 같다. 모듈을 그냥 쓰면(시험) 꺼져 있다
+NORESP_PER_RECORD = {"on": False}
+
 
 # --------------------------------------------------------------------------
 # 세션이 수명 동안 들고 가는 필드
@@ -757,6 +767,10 @@ class SessionEngine:
             rel = rec.get("UEContextRelease_Cause")
             return OUT_RST if rel in RAN_LOST_CAUSES else OUT_STALL
         if self.rng.random() < self.shape.app_abort:
+            # 무응답을 기록 한 건마다 정하면(`realism.NORESP` · 12-18) 세션째 끊지 않는다. 수는 그대로 뽑아
+            # 뒤따르는 난수 흐름은 옛 동작과 같다
+            if NORESP_PER_RECORD["on"]:
+                return OUT_NORMAL
             return OUT_ABORT            # C-Plane 정상인데 앱이 끊었다
         return OUT_NORMAL
 

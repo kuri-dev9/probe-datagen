@@ -5703,12 +5703,19 @@ class PemdbWriter:
         # 평소 배경 실패(12-14 검토표 ④ · `realism`) — **복제가 끝난 최종 조각마다** 기록 한 건씩 따로 정한다(C-Plane `bgfail` 과
         # 같은 이유 · 씨앗에서 정하면 쌍둥이가 같이 실패해 한 셀에 뭉친다). 꺼져 있으면 지금과 같다
         from . import realism
+        # 평소 HTTP 무응답도 같은 자리에서 기록 한 건마다(12-18 · `session.NORESP_PER_RECORD`) — 5xx 다음에 얹어 겹치지 않게
+        noresp = series == "http"
         if self.replicator is not None and self.replicator.k > 1:
             parts = self.replicator.iter_uplane(series, frame)
             if realism.active():
                 parts = (realism.apply_uplane(series, f, ts) for f in parts)
+            if noresp:
+                parts = (realism.apply_http_noresp(f, ts) for f in parts)
             return raw_parquet.write_minute_parts(self.uplane_root, series, ts, parts)
-        return raw_parquet.write_minute(self.uplane_root, series, ts, realism.apply_uplane(series, frame, ts))
+        out = realism.apply_uplane(series, frame, ts)
+        if noresp:
+            out = realism.apply_http_noresp(out, ts)
+        return raw_parquet.write_minute(self.uplane_root, series, ts, out)
 
     def write_uplane_all(self, ts: datetime, batches: dict[str, list[list[str]]],
                          specs: dict[str, UplaneSpec]) -> dict[str, int]:

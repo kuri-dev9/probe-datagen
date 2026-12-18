@@ -1224,6 +1224,10 @@ def _apply_scenario_switches(pem: dict) -> None:
     # 평소 값 흩뜨리기(12-14 검토표 ④ · `realism`) — U-Plane 배경 실패 · HTTP 응답시간 · 처리율 · aRTT 편차 · NR · 앱 시간대. 끄면 지금과 같다
     from . import realism
     realism.configure(pem.get("realism_1214", True))
+    # 평소 HTTP 무응답을 세션째가 아니라 최종 기록 한 건마다(12-18 사용자 · `session.NORESP_PER_RECORD`). 몫은 옛 세션 몫과 같다
+    from . import session as _sess
+    _sess.NORESP_PER_RECORD["on"] = bool(pem.get("http_noresp_per_record", True))
+    realism.NORESP["p"] = float((pem.get("uplane_session") or {}).get("app_abort", _sess.Shape().app_abort))
 
 
 #: 화면에서 고를 수 있는 배수 상한 — 서버 분당 4만 호 × 25 ≈ 100만(사용자 목표 · 12-08). 생성기 자체 한도는 IMSI 8자리다
